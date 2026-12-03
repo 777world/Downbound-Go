@@ -1,0 +1,34 @@
+# Android / Gradle
+.gradle/
+.kotlin/
+.idea/
+*.iml
+local.properties
+**/build/
+.externalNativeBuild/
+.cxx/
+captures/
+.toolchain/
+
+# Local signing and credentials
+.env
+.env.*
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+arena-key*
+CONNECT-ARENA.cmd
+
+# Local outputs and QA data
+*.apk
+*.aab
+*.log
+*.torrent
+*.part
+__pycache__/
+node_modules/
+docs/backups/
+docs/qa-*/

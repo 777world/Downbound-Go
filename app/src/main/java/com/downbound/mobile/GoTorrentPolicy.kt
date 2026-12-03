@@ -1,0 +1,32 @@
+package com.downbound.mobile
+
+internal object GoTorrentPolicy {
+    // Back off across consecutive stale connections; do not disrupt slow but active peers.
+    fun shouldReconnect(stalledMillis:Long,sinceReconnectMillis:Long,attempts:Int,rate:Int,checking:Boolean,finished:Boolean):Boolean {
+        val delay=90000L*(1L shl attempts.coerceIn(0,2))
+        return !checking && !finished && rate<=0 && stalledMillis>=delay && sinceReconnectMillis>=delay
+    }
+    fun etaSeconds(total:Long,done:Long,rate:Long):Long? {
+        if(total<=0 || done<0 || rate<=0 || done>=total)return null
+        val remaining=total-done
+        return remaining/rate+if(remaining%rate>0)1 else 0
+    }
+    fun etaLabel(seconds:Long):String=when {
+        seconds<60->seconds.toString()+"s"
+        seconds<3600->(seconds/60).toString()+"m"
+        seconds<86400->(seconds/3600).toString()+"h "+(seconds%3600/60)+"m"
+        else->(seconds/86400).toString()+"d "+(seconds%86400/3600)+"h"
+    }
+    // Preserve the existing normal budget. Reduce it only for concurrent work or resource pressure.
+    fun peerBudget(active:Int,lowRam:Boolean,pressure:Boolean,thermalSevere:Boolean):Int=when {
+        thermalSevere || pressure -> 48
+        lowRam -> 64
+        active>1 -> 100
+        else -> 160
+    }
+    fun discoveryRetryMillis(attempt:Int):Long=60000L*(1L shl attempt.coerceIn(0,3))
+    fun safeExportName(cleaned:String,original:String):String {
+        val ext=original.substringAfterLast('.',"").takeIf{it.length in 1..12 && it.all(Char::isLetterOrDigit)}
+        return if(ext!=null && !cleaned.endsWith("."+ext,true))cleaned.take(119-ext.length).trimEnd('.',' ')+"."+ext else cleaned
+    }
+}
