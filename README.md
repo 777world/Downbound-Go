@@ -116,7 +116,7 @@ On Windows, use `gradlew.bat`. The build produces ABI-specific APKs in `app/buil
 
 The v0.28.7 source snapshot passed 206 unit tests (zero failures), release lint (zero errors; 81 warnings), release assembly and Android instrumentation on an Android 13 x86-64 emulator. The three ABI-specific release APKs are aligned for 16 KB page-size compatibility. Android 14?16 UIDT behavior, physical-device performance, Wi-Fi transition stress and broader provider compatibility remain unverified; see docs/VALIDATION.md.
 
-Production APKs are signed with the Downbound Go release certificate. Its private keystore and password are never committed to Git or attached to a public release. GitHub Actions uses protected environment secrets for signing; maintain a separate recoverable backup outside source control.
+Production APKs are signed with the Downbound Go release certificate. Its private keystore and password are never committed to Git or attached to a public release. GitHub Actions uses the protected `downbound-go-production` environment for signing (see [production signing and release](docs/PRODUCTION_SIGNING.md)); maintain a separate recoverable backup outside source control.
 
 ## Downbound ecosystem
 

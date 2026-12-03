@@ -4,9 +4,11 @@ The public repository contains source and workflow definitions, never private si
 The official signing certificate SHA-256 is:
 `0F:7A:5B:CE:69:4F:8D:D8:CF:F5:0D:0A:B3:01:09:C1:33:93:98:32:A4:27:7E:91:47:98:B8:B8:DB:66:C0:13`.
 
-Create a GitHub Actions environment called `production`, restrict deployments to main, require approval by the repository owner, and disallow administrator bypass. Set its encrypted environment secrets:
+The canonical Downbound Go Android release-signing environment is `downbound-go-production` (repository `777world/Downbound-Go`). It is configured for main only, requires owner approval, and disables administrator bypass. Its two encrypted environment secrets are:
 - DOWNBOUND_RELEASE_KEYSTORE_B64: base64-encoded original PKCS12 file.
 - DOWNBOUND_RELEASE_STORE_PASSWORD: the original PKCS12 password.
+
+Both secrets were configured and their metadata verified on 2026-12-03. The original `production` environment is retained temporarily until the migration reaches main and cloud signing is verified. Do not create a new signing identity, rotate these secrets, weaken approval rules, or delete either environment without explicit owner authorization and a verified recovery plan.
 
 Never store either value in Git, issues, workflow inputs, artifacts, or logs. GitHub environment secrets are not downloadable backups. Maintain a separate recoverable encrypted backup of the key and password; Windows DPAPI alone is not portable to another PC.
 
