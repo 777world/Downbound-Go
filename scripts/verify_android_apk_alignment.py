@@ -53,38 +53,67 @@ def llvm_readelf(ndk: Path) -> Path:
     return path
 
 
-def check_inner_ffmpeg(data: bytes, abi: str, readelf: Path) -> None:
+def check_inner_archive(
+    data: bytes,
+    abi: str,
+    readelf: Path,
+    label: str,
+    check_alignment: bool,
+    is_ffmpeg: bool,
+) -> None:
     with zipfile.ZipFile(io.BytesIO(data), "r") as inner:
         names = set(inner.namelist())
-        for required in (
-            "usr/lib/librubberband.so",
-            "usr/lib/libwebp.so",
-            "usr/lib/libwebpdecoder.so",
-        ):
-            if required not in names:
-                raise RuntimeError(f"{abi}: missing {required}")
+        if is_ffmpeg:
+            for required in (
+                "usr/lib/librubberband.so",
+                "usr/lib/libwebp.so",
+                "usr/lib/libwebpdecoder.so",
+            ):
+                if required not in names:
+                    raise RuntimeError(f"{abi}/{label}: missing {required}")
+        corrupt = inner.testzip()
+        if corrupt is not None:
+            raise RuntimeError(f"{abi}/{label}: corrupt ZIP entry {corrupt}")
+        checked = 0
         for info in inner.infolist():
-            if not info.filename.endswith(".so"):
-                continue
             mode = (info.external_attr >> 16) & 0xFFFF
-            if stat.S_ISLNK(mode):
+            if info.is_dir() or stat.S_ISLNK(mode):
                 continue
-            binary = inner.read(info.filename)
-            require_16k(binary, f"{abi}/{info.filename}")
+            with inner.open(info) as stream:
+                magic = stream.read(4)
+            if magic != bytes([127, 69, 76, 70]):
+                if info.filename.endswith(".so"):
+                    raise RuntimeError(f"{abi}/{label}/{info.filename}: nested .so is not ELF")
+                continue
+            binary = inner.read(info)
+            if check_alignment:
+                require_16k(binary, f"{abi}/{label}/{info.filename}")
+            elif not elf_load_alignments(binary):
+                raise RuntimeError(f"{abi}/{label}/{info.filename}: missing PT_LOAD")
+            checked += 1
+        if checked == 0:
+            raise RuntimeError(f"{abi}/{label}: no regular native libraries found")
 
-        with tempfile.TemporaryDirectory(prefix="downbound-rubberband-") as temp:
-            library = Path(temp) / "librubberband.so"
-            library.write_bytes(inner.read("usr/lib/librubberband.so"))
-            dynamic = subprocess.run(
-                [str(readelf), "--dynamic", "--wide", str(library)],
-                check=True,
-                capture_output=True,
-                text=True,
-            ).stdout
-            needed = set(re.findall(r"\(NEEDED\).*?\[(.*?)\]", dynamic))
-            if "libc++_shared.so" not in needed:
-                raise RuntimeError(f"{abi}: expected librubberband to need libc++_shared.so")
-    print(f"PASS {abi}: embedded FFmpeg ELF alignment and libc++ dependency")
+        if is_ffmpeg:
+            with tempfile.TemporaryDirectory(prefix="downbound-rubberband-") as temp:
+                library = Path(temp) / "librubberband.so"
+                library.write_bytes(inner.read("usr/lib/librubberband.so"))
+                dynamic = subprocess.run(
+                    [str(readelf), "--dynamic", "--wide", str(library)],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                ).stdout
+                needed = set(re.findall(r"\(NEEDED\).*?\[(.*?)\]", dynamic))
+                if "libc++_shared.so" not in needed:
+                    raise RuntimeError(
+                        f"{abi}: expected librubberband to need libc++_shared.so"
+                    )
+    print(
+        f"PASS {abi}/{label}: {checked} embedded native libraries"
+        + ("; 16 KB aligned" if check_alignment else "")
+        + ("; libc++ dependency verified" if is_ffmpeg else "")
+    )
 
 
 def check_apk(apk: Path, zipalign: Path, readelf: Path) -> None:
@@ -112,9 +141,15 @@ def check_apk(apk: Path, zipalign: Path, readelf: Path) -> None:
                 raise RuntimeError(f"{apk.name}/{abi}: libc++_shared.so is missing")
             for name in abi_libs:
                 binary = archive.read(name)
-                if name.endswith("/libffmpeg.zip.so"):
-                    if abi in ABIS_64:
-                        check_inner_ffmpeg(binary, abi, readelf)
+                if Path(name).name in {"libffmpeg.zip.so", "libpython.zip.so"}:
+                    check_inner_archive(
+                        binary,
+                        abi,
+                        readelf,
+                        Path(name).name,
+                        abi in ABIS_64,
+                        name.endswith("/libffmpeg.zip.so"),
+                    )
                     continue
                 if binary[:4] != bytes([127, 69, 76, 70]):
                     raise RuntimeError(f"{apk.name}/{name}: unexpected non-ELF native library")
