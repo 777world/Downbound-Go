@@ -1,42 +1,107 @@
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="app/src/main/res/drawable-nodpi/go_mark_white.png">
+    <img src="app/src/main/res/drawable-nodpi/go_mark_black.png" alt="Downbound Go falcon" width="84">
+  </picture>
+  <br>
+  Downbound Go
+</h1>
+
+<p align="center">A native Android download manager for files, media and torrents.<br>Built around our own AV Engine.</p>
+
+<p align="center"><strong>Android 7.1+ &middot; Development preview 0.28.6 &middot; GPL-3.0</strong></p>
+
 <p align="center">
-  <img src="app/src/main/res/drawable-nodpi/go_about_mark.png" alt="Downbound Go falcon" width="112">
+  <a href="#engines">Engines</a> &middot;
+  <a href="#features">Features</a> &middot;
+  <a href="#performance">Performance</a> &middot;
+  <a href="#development">Development</a> &middot;
+  <a href="https://github.com/777world/Downbound">Windows edition</a>
 </p>
 
-# Downbound Go
+<p align="center">
+  <a href="docs/visuals/android-hero.png"><img src="docs/visuals/android-hero.png" alt="Downbound Go on an Android-style handset, showing an actual verified Sintel torrent transfer with native peer statistics" width="100%"></a>
+</p>
 
-A native Android download manager with direct file transfers, media extraction and BitTorrent support. Built in Kotlin with Jetpack Compose.
+<p align="center"><sub>Actual Android emulator capture inside an illustrative handset frame. Public Sintel test transfer; not a maximum-speed claim.</sub></p>
 
-**Android 7.1+** ? **ARM64, ARMv7 and x86-64** ? **GPL-3.0**
+## Engines
+
+Downbound Go combines its own download technology with established open-source components. Users can choose the right engine for their media source without leaving the application.
+
+| Engine | Role |
+| --- | --- |
+| **AV Engine** | Downbound's first-party engine for supported media extraction, native HTTP transfers, range resume and supported HLS video-on-demand streams. |
+| **yt-dlp** | An independently maintained open-source media extractor for additional website and format compatibility. |
+| **BitTorrent** | Native peer-to-peer transfers powered by jlibtorrent/libtorrent, with magnet links, DHT and TCP/uTP. |
+
+The AV Engine is developed as part of Downbound Go. It is not a rebrand of yt-dlp or libtorrent. Third-party engines retain their respective licenses.
 
 ## Features
 
-- Native HTTP transfers with validated resume and file integrity checks.
-- HLS video-on-demand with verified segment retention across interruptions.
-- Native BitTorrent via libtorrent, including magnet links, file selection, DHT, TCP and uTP.
-- Live transfer rates, connected peers and seeders, progress and estimated completion time.
-- Native media extraction and bundled yt-dlp. Provider availability depends on the source; not every platform is verified.
-- Android sharing, download notifications, history and light/dark themes.
+**Files and media**
+- Share or paste a URL directly from Android apps.
+- Choose supported video and audio formats, quality, subtitles and thumbnails when available.
+- Native resumable HTTP transfers with strong validator and range checks.
+- Supported HLS downloads with verified segment retention across interruptions.
+- Media extraction for supported public links from YouTube, TikTok, Instagram, Facebook and X. Availability depends on the specific source, format and access conditions.
 
-## Build
+**Torrents**
+- Open torrent files or magnet links and select individual files.
+- Track progress, live download and upload rates, connected seeders, peers and estimated completion time.
+- View tracker estimates when available, separately from connected peer counts.
+- Pause and resume, choose transfer limits and manage seeding preferences.
+- Adaptive peer connection budgets, discovery backoff and in-memory public DHT routing state.
 
-Use JDK 17, Android SDK 36 and the included Gradle wrapper.
+**Android experience**
+- Home, Queue, Torrents and Library workspaces.
+- System sharing and quick-download entry points.
+- Progress notifications and completion actions.
+- Light and dark themes, localization and a restrained monochrome interface.
 
-    ./gradlew :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+## Performance
 
-On Windows, use gradlew.bat instead. APKs are written to app/build/outputs/apk/release/.
+Four completed public Sintel torrent runs were measured on the same Android 13 x86-64 emulator. Each verified all 987 pieces across 11 files (129.3 MB).
 
-The current configuration creates debug-signed development APKs, not production-signed releases. Keep signing keys and local SDK configuration outside version control.
+| Measurement | Baseline | Optimized |
+| --- | ---: | ---: |
+| Mean completion time | 86.88 s | 79.22 s |
+| Highest sampled download rate | 3.21 MB/s | 3.45 MB/s |
+| Maximum connected peers | 58 | 70 |
+| Independently verified pieces per run | 987/987 | 987/987 |
 
-## Status
+The observed mean completion time decreased by 8.8%. Public swarm conditions vary; these results do not establish causation, line-rate performance or superiority over other clients.
 
-Version 0.28.6 (development snapshot). See [validation results](docs/VALIDATION.md) for measured performance and known limitations.
+[Validation report](docs/VALIDATION.md) &middot; [225 sanitized benchmark samples](docs/benchmarks/sintel-2026-12-03.json)
 
-## Desktop edition
+## Privacy and security
 
-[Downbound for Windows](https://github.com/777world/Downbound) is developed and released independently.
+The app uses Android-local transfer state and settings. BitTorrent necessarily communicates with peers and trackers; those parties can see the network addresses involved. Private-torrent discovery restrictions, validated resume, safe file paths and verified exports are important parts of the design.
+
+Download only content you are authorized to save. No DRM bypass or affiliation with media platforms is implied.
+
+[Security policy](SECURITY.md) &middot; [Contribution guidelines](CONTRIBUTING.md)
+
+## Development
+
+Requirements: JDK 17, Android SDK 36 and the included Gradle wrapper.
+
+```sh
+./gradlew :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+```
+
+On Windows, use `gradlew.bat`. The build produces ABI-specific APKs in `app/build/outputs/apk/release/` for ARM64, ARMv7 and x86-64.
+
+The current verified development snapshot passed 196 unit tests and produced three verified APKs, with zero Lint errors. The remaining warnings, unverified providers and device-testing limits are documented in the validation report.
+
+Development APKs are debug-signed. A production-signed public release is not yet published. Keep signing keys, personal data and development credentials outside Git.
+
+## Downbound ecosystem
+
+[Downbound for Windows](https://github.com/777world/Downbound) and Downbound Go are independently developed applications with a shared visual identity and separate releases.
 
 ## License
 
-The project contains a GPL-3.0 license. Third-party components retain their own licenses; see [dependency notes](docs/THIRD_PARTY.md). Use Downbound Go only for content you are authorized to download.
+GPL-3.0. Third-party components retain their own licenses. See [LICENSE](LICENSE) and [third-party notes](docs/THIRD_PARTY.md). Public distribution requires completion of the documented redistribution review.
 
-Developed by Acev Dev Co.
+<p align="center"><sub>Developed by Acev Dev Co.</sub></p>
