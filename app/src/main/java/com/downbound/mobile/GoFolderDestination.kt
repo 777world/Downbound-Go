@@ -12,7 +12,7 @@ import java.io.IOException
 internal class GoFolderFailure(cause:Throwable?=null):IOException("Selected download folder is unavailable.",cause)
 internal object GoFolderDestination {
     private const val modes=Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-    private fun root(c:Context,tree:Uri):Uri {
+    internal fun root(c:Context,tree:Uri):Uri {
         if(tree.scheme!="content" || !DocumentsContract.isTreeUri(tree))throw GoFolderFailure()
         if(c.contentResolver.persistedUriPermissions.none{it.uri==tree && it.isReadPermission && it.isWritePermission})throw GoFolderFailure()
         val doc=DocumentsContract.buildDocumentUriUsingTree(tree,DocumentsContract.getTreeDocumentId(tree))

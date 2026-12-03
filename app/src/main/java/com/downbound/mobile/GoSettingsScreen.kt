@@ -188,6 +188,9 @@ fun SettingsSheet(current:ThemeMode,onClose:()->Unit,onSelect:(ThemeMode)->Unit)
                             SettingsDivider()
                             SettingToggle("Save thumbnail","Preselect saving the original image with media.",saveThumbnail){saveThumbnail=it;AVGoSettings.setSaveThumbnail(context,it)}
                         }
+                        SettingsGroup("Torrent bandwidth") {
+                            GoTorrentSettings()
+                        }
                         SettingsGroup("Transfer performance") {
                             var rateMenu by remember{mutableStateOf(false)}
                             Box {

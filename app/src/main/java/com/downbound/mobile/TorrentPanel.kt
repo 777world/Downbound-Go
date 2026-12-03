@@ -34,11 +34,12 @@ internal fun TorrentPanel(input:String,dismiss:()->Unit,onQueued:()->Unit) {
     var priorities by remember(input){mutableStateOf(emptyMap<Int,Int>())}
     var sequential by remember{mutableStateOf(false)}
     var firstLast by remember{mutableStateOf(false)}
-    var unmetered by remember{mutableStateOf(true)}
+    var unmetered by remember{mutableStateOf(GoTorrentPreferences.unmetered(context))}
+    var wifiOnly by remember{mutableStateOf(GoTorrentPreferences.wifi(context))}
     var utp by remember{mutableStateOf(true)}
     var seed by remember{mutableStateOf("0")}
-    var down by remember{mutableStateOf("0")}
-    var up by remember{mutableStateOf("256")}
+    var down by remember{mutableStateOf(GoTorrentPreferences.down(context).toString())}
+    var up by remember{mutableStateOf(GoTorrentPreferences.up(context).toString())}
     var advanced by remember{mutableStateOf(false)}
     var retry by remember{mutableIntStateOf(0)}
     val maxHeight=(with(androidx.compose.ui.platform.LocalDensity.current){LocalWindowInfo.current.containerSize.height.toDp()}-76.dp).coerceAtLeast(220.dp)
@@ -118,6 +119,12 @@ internal fun TorrentPanel(input:String,dismiss:()->Unit,onQueued:()->Unit) {
                         item{TorrentNumber("Upload limit (KiB/s, 0 = unlimited)",up){up=it}}
                         item{TorrentNumber("Seed after completion (0–60 minutes)",seed){seed=it}}
                     }
+                    item{
+                        val target=GoTorrentPreferences.folderLabel(context)
+                        Text(tr("Save torrents to")+": "+target.ifBlank{"Downloads / Downbound Go / Torrents"},
+                            style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    item{TorrentToggle("Wi-Fi only",wifiOnly){wifiOnly=it}}
                     item{TorrentToggle("Unmetered network only",unmetered){unmetered=it}}
                     item{Text(tr("Torrenting shares data and your IP address with peers. Only download files you have permission to share."),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
                     if(error!=null)item{Text(tr(error!!),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)}
@@ -128,7 +135,7 @@ internal fun TorrentPanel(input:String,dismiss:()->Unit,onQueued:()->Unit) {
                     if(android.os.Build.VERSION.SDK_INT>=33 && androidx.core.content.ContextCompat.checkSelfPermission(context,android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED) permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                     scope.launch{
                         try{
-                            val options=TorrentOptions(priorities,sequential,firstLast,seed.toIntOrNull()?.coerceIn(0,60)?:0,down.toIntOrNull()?.coerceIn(0,102400)?:0,up.toIntOrNull()?.coerceIn(0,102400)?:256,unmetered,utp)
+                            val options=TorrentOptions(priorities,sequential,firstLast,seed.toIntOrNull()?.coerceIn(0,60)?:0,down.toIntOrNull()?.coerceIn(0,102400)?:0,up.toIntOrNull()?.coerceIn(0,102400)?:256,unmetered,utp,wifiOnly)
                             withContext(Dispatchers.IO){TorrentJobs.enqueue(context,p,input,options)}
                             onQueued()
                         }catch(e:kotlinx.coroutines.CancellationException){throw e}
