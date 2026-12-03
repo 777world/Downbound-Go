@@ -55,9 +55,7 @@ fun AVQuickPanel(raw: String, dismiss: () -> Unit, onQueued: () -> Unit) {
     var activeEngine by remember(raw) { mutableStateOf("AV Engine") }
     val provider = remember(raw) { classifyLink(AVEngine.normalize(raw))?.provider }
     var pageImages by remember(raw) { mutableStateOf(false) }
-    var mode by remember(raw) { mutableStateOf(AVEnginePolicy.effective(AVPreferences.mode(context),provider).let{
-        if(provider=="YouTube" && it==EngineMode.NATIVE)EngineMode.AUTO else it
-    }) }
+    var mode by remember(raw) { mutableStateOf(AVEnginePolicy.effective(AVPreferences.mode(context),provider)) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     var filter by remember { mutableStateOf("All") }
     var selected by remember(raw) { mutableStateOf(setOf<Int>()) }

@@ -1,11 +1,20 @@
 package com.downbound.mobile
 
 internal object GoTorrentPolicy {
-    // Back off across consecutive stale connections; do not disrupt slow but active peers.
-    fun shouldReconnect(stalledMillis:Long,sinceReconnectMillis:Long,attempts:Int,rate:Int,checking:Boolean,finished:Boolean):Boolean {
-        val delay=90000L*(1L shl attempts.coerceIn(0,2))
-        return !checking && !finished && rate<=0 && stalledMillis>=delay && sinceReconnectMillis>=delay
+    // A quiet swarm is not a failure. Never discard discovery state for inactivity alone.
+    fun phase(finished:Boolean,checking:Boolean,rate:Int,peers:Int,stalledMillis:Long):String=when {
+        finished -> "Finishing download"
+        checking -> "Checking pieces"
+        rate>0 -> "Downloading"
+        peers==0 && stalledMillis>=90000L -> "No peers yet; retrying"
+        peers==0 -> "Finding peers"
+        stalledMillis>=90000L -> "Waiting for available pieces; retrying"
+        else -> "Waiting for pieces"
     }
+    fun shouldRefreshDiscovery(stalledMillis:Long,sinceAnnounceMillis:Long,attempt:Int,rate:Int,checking:Boolean,finished:Boolean):Boolean =
+        !checking && !finished && rate<=0 && stalledMillis>=60000L && sinceAnnounceMillis>=discoveryRetryMillis(attempt)
+    fun networkChanged(previous:Long?,current:Long?,sinceReconnectMillis:Long):Boolean =
+        previous!=null && current!=null && previous!=current && sinceReconnectMillis>=5000L
     fun etaSeconds(total:Long,done:Long,rate:Long):Long? {
         if(total<=0 || done<0 || rate<=0 || done>=total)return null
         val remaining=total-done

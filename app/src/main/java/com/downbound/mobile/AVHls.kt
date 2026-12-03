@@ -85,10 +85,9 @@ internal object AVHls {
         val deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(19)
         repeat(4) {
             if(Thread.currentThread().isInterrupted)throw java.util.concurrent.CancellationException()
-            AVNetworkPolicy.requirePublic(current)
             val left=java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(deadline-System.nanoTime()).toInt()
             if(left<=0)throw java.net.SocketTimeoutException("HLS request timed out.")
-            val c=URL(current).openConnection() as HttpURLConnection
+            val c=AVNetworkPolicy.openConnection(current)
             try {
                 c.instanceFollowRedirects=false
                 c.connectTimeout=minOf(7000,left);c.readTimeout=minOf(12000,left)

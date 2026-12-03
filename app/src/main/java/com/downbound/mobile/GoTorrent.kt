@@ -14,6 +14,7 @@ import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
 import androidx.core.content.FileProvider
 import androidx.work.*
+import androidx.work.ListenableWorker.Result
 import com.frostwire.jlibtorrent.*
 import com.frostwire.jlibtorrent.swig.error_code
 import com.frostwire.jlibtorrent.swig.settings_pack
@@ -74,13 +75,13 @@ internal object TorrentInput {
 
 internal data class TorrentFileItem(val index:Int,val path:String,val size:Long)
 internal data class TorrentPreview(val data:ByteArray,val name:String,val hash:String,val files:List<TorrentFileItem>,val privateTorrent:Boolean,val trackerCount:Int)
-internal data class TorrentOptions(val priorities:Map<Int,Int>,val sequential:Boolean,val firstLast:Boolean,val seedMinutes:Int,val downKib:Int,val upKib:Int,val unmetered:Boolean,val utp:Boolean)
+internal data class TorrentOptions(val priorities:Map<Int,Int>,val sequential:Boolean,val firstLast:Boolean,val seedMinutes:Int,val downKib:Int,val upKib:Int,val unmetered:Boolean,val utp:Boolean,val wifiOnly:Boolean=false)
 
 internal object GoTorrent {
     private const val MAX_METADATA=8*1024*1024
     private val metadataPermit=Semaphore(1,true)
-    fun settings(utp:Boolean):SettingsPack=SettingsPack().connectionsLimit(160).activeDownloads(1).activeSeeds(1)
-        .maxPeerlistSize(1500).maxQueuedDiskBytes(16*1024*1024).listenInterfaces("0.0.0.0:0,[::]:0")
+    fun settings(utp:Boolean,port:Int=0):SettingsPack=SettingsPack().connectionsLimit(160).activeDownloads(1).activeSeeds(1)
+        .maxPeerlistSize(1500).maxQueuedDiskBytes(16*1024*1024).listenInterfaces(GoTorrentPreferences.listenInterfaces(port))
         .apply {
             setMaxMetadataSize(MAX_METADATA)
             setEnableLsd(false)
@@ -103,8 +104,7 @@ internal object GoTorrent {
         var u=URL(raw)
         repeat(5) {
             require(u.protocol=="https" && u.userInfo==null && u.port in listOf(-1,443)){"Only public HTTPS torrent links are supported."}
-            require(InetAddress.getAllByName(u.host).all { !it.isAnyLocalAddress && !it.isLoopbackAddress && !it.isLinkLocalAddress && !it.isSiteLocalAddress && !it.isMulticastAddress && !(it.address.size==16 && (it.address[0].toInt() and 254)==252) }){"Local torrent URLs are not supported."}
-            val c=u.openConnection() as HttpURLConnection
+            val c=AVNetworkPolicy.openConnection(u.toString())
             c.connectTimeout=10000;c.readTimeout=10000;c.instanceFollowRedirects=false
             try{
                 if(c.responseCode in 300..399){u=URL(u,c.getHeaderField("Location")?:error("Missing redirect"));return@repeat}
@@ -123,6 +123,8 @@ internal object GoTorrent {
     }.getOrDefault(false)
     fun inspect(context:Context,input:String):TorrentPreview {
         check(supported()){"Torrent support requires Android 8 or newer."}
+        if(!input.startsWith("content://") && GoTorrentPreferences.wifi(context))
+            check(GoTorrentPreferences.networkReady(context,true,false)){"Connect to Wi-Fi to resolve torrent metadata."}
         val data=when {
             TorrentInput.isMagnet(input) -> {
                 // BEP 9 exact-source hints can avoid a slow metadata swarm lookup.
@@ -160,6 +162,7 @@ internal object GoTorrent {
                     var result:ByteArray?=null
                     while(android.os.SystemClock.elapsedRealtime()<deadline) {
                         if(Thread.currentThread().isInterrupted)throw InterruptedException()
+                        if(GoTorrentPreferences.wifi(context))check(GoTorrentPreferences.networkReady(context,true,false)){"Wi-Fi disconnected; retry metadata discovery."}
                         val status=handle.status()
                         if(status.hasMetadata()) {
                             val candidate=runCatching{handle.torrentFileWithHashes().bencode()}.getOrNull()
@@ -204,12 +207,16 @@ internal object TorrentJobs {
     private val gate=Any()
     private fun controls(c:Context)=c.getSharedPreferences("torrent_controls",0)
     fun root(c:Context,id:Long)=File(c.filesDir,"torrent-stage/$id")
-    private fun request(id:Long,unmetered:Boolean)=OneTimeWorkRequestBuilder<TorrentWorker>()
+    private fun request(id:Long,unmetered:Boolean,wifiOnly:Boolean=false)=OneTimeWorkRequestBuilder<TorrentWorker>()
         .setInputData(workDataOf("id" to id))
-        .setConstraints(Constraints.Builder().setRequiredNetworkType(if(unmetered)NetworkType.UNMETERED else NetworkType.CONNECTED).build())
+        .setConstraints(Constraints.Builder().setRequiredNetworkType(if(unmetered)NetworkType.UNMETERED else NetworkType.CONNECTED).apply {
+            if(Build.VERSION.SDK_INT>=28 && wifiOnly)setRequiredNetworkRequest(GoTorrentPreferences.request(true,unmetered),if(unmetered)NetworkType.UNMETERED else NetworkType.CONNECTED)
+        }.build())
         .addTag("torrent").build()
     fun enqueue(c:Context,preview:TorrentPreview,input:String,options:TorrentOptions):Long=synchronized(gate) {
         val store=AVStore(c)
+        val tree=GoTorrentPreferences.downloadTree(c)
+        GoFolderDestination.checkAccess(c,tree)
         val wanted=preview.files.filter { (options.priorities[it.index]?:0)>0 }
         require(wanted.isNotEmpty())
         val total=wanted.fold(0L){sum,file->Math.addExact(sum,file.size)}
@@ -219,30 +226,54 @@ internal object TorrentJobs {
         val id=-(UUID.randomUUID().mostSignificantBits and Long.MAX_VALUE).coerceAtLeast(1)
         val dir=root(c,id);check(dir.mkdirs())
         File(dir,"metadata.torrent").writeBytes(preview.data)
-        val work=request(id,options.unmetered)
+        val work=request(id,options.unmetered,options.wifiOnly)
+        val uidt=Build.VERSION.SDK_INT>=34
         val priorities=JSONObject();options.priorities.forEach { (i,v)->priorities.put(i.toString(),v) }
         val job=JSONObject().put("title",preview.name).put("mediaTitle",preview.name).put("provider","Torrent").put("engine","libtorrent")
             .put("torrentHash",preview.hash).put("url",if(TorrentInput.isMagnet(input)) input else "").put("source","").put("created",System.currentTimeMillis())
-            .put("status",DownloadManager.STATUS_PENDING).put("bytes",0L).put("total",total).put("work",work.id.toString())
+            .put("status",DownloadManager.STATUS_PENDING).put("bytes",0L).put("total",total).put("work",work.id.toString()).put("uidt",uidt)
             .put("priorities",priorities).put("sequential",options.sequential).put("firstLast",options.firstLast).put("seedMinutes",options.seedMinutes)
-            .put("downKib",options.downKib).put("upKib",options.upKib).put("unmetered",options.unmetered).put("utp",options.utp)
-        try { store.put(id,job);WorkManager.getInstance(c).enqueueUniqueWork("torrent-$id",ExistingWorkPolicy.KEEP,work).result.get() }
+            .put("downKib",options.downKib).put("upKib",options.upKib).put("unmetered",options.unmetered).put("utp",options.utp).put("wifiOnly",options.wifiOnly).put("torrentTree",tree)
+        try { store.put(id,job);schedule(c,id,job,work,ExistingWorkPolicy.KEEP) }
         catch(e:Exception){store.delete(id);dir.deleteRecursively();throw e}
         id
     }
-    fun pause(c:Context,id:Long)=synchronized(gate) {
+    private fun schedule(c:Context,id:Long,job:JSONObject,work:OneTimeWorkRequest,policy:ExistingWorkPolicy) {
+        if(Build.VERSION.SDK_INT>=34 && job.optBoolean("uidt")) {
+            TorrentTransferJob.schedule(c,id,job.optString("work"),job.optBoolean("unmetered"),job.optLong("total")-job.optLong("bytes"),job.optBoolean("wifiOnly"))
+        } else WorkManager.getInstance(c).enqueueUniqueWork("torrent-$id",policy,work).result.get()
+    }
+    private fun cancelScheduled(c:Context,id:Long) {
+        if(Build.VERSION.SDK_INT>=34) TorrentTransferJob.cancel(c,id)
+        WorkManager.getInstance(c).cancelUniqueWork("torrent-$id")
+    }
+    // System Task Manager stop or reboot may kill the process without a callback.
+    // Do not silently restart such a job; retain pieces and expose Resume.
+    fun reconcile(c:Context)=synchronized(gate) {
+        if(Build.VERSION.SDK_INT<34)return@synchronized
+        val scheduled=TorrentTransferJob.scheduled(c)
+        val store=AVStore(c)
+        store.list().filter{(id,j)->j.optString("provider")=="Torrent" && j.optBoolean("uidt") &&
+            GoTransferControl.active(j.optInt("status")) && !TorrentWorker.active.contains(id) &&
+            (id to j.optString("work")) !in scheduled}.forEach{(id,j)->
+            j.put("status",DownloadManager.STATUS_PAUSED).put("detail","Transfer interrupted; resume to continue from verified pieces.")
+            store.updateExisting(id,j)
+        }
+    }
+    fun pause(c:Context,id:Long,expectedWork:String?=null)=synchronized(gate) {
         val store=AVStore(c)
         val job=store.read(id)?:return@synchronized
-        if(job.optString("provider")!="Torrent" || job.optInt("status")==DownloadManager.STATUS_SUCCESSFUL)return@synchronized
-        controls(c).edit().putBoolean("$id",true).commit()
+        if(job.optString("provider")!="Torrent" || !GoTransferControl.active(job.optInt("status")))return@synchronized
+        if(expectedWork!=null && job.optString("work")!=expectedWork)return@synchronized
+        check(controls(c).edit().putBoolean("$id",true).commit()){"Could not save pause request."}
         if(!TorrentWorker.active.contains(id)) {
             job.put("status",DownloadManager.STATUS_PAUSED).put("detail","Paused; verified files retained")
             store.updateExisting(id,job)
-            WorkManager.getInstance(c).cancelUniqueWork("torrent-$id").result.get()
+            cancelScheduled(c,id)
         }
     }
-    class ClaimBusy:Exception("Previous torrent worker is still closing.")
-    fun claim(c:Context,id:Long,workId:String):JSONObject?=synchronized(gate) {
+    class ClaimBusy:Exception()
+    fun claim(c:Context,id:Long,workId:String,tryAcquireSlot:()->Boolean):JSONObject?=synchronized(gate) {
         val job=AVStore(c).read(id)?:return@synchronized null
         if(job.optString("work")!=workId || !GoTransferControl.active(job.optInt("status")))return@synchronized null
         if(TorrentWorker.active.contains(id))throw ClaimBusy()
@@ -251,8 +282,19 @@ internal object TorrentJobs {
             AVStore(c).updateExisting(id,job)
             return@synchronized null
         }
-        if(!TorrentWorker.active.add(id))throw ClaimBusy()
+        // A full queue may defer live work, but must still let stale or paused attempts finish.
+        if(!tryAcquireSlot())throw ClaimBusy()
+        TorrentWorker.active.add(id)
         job
+    }
+    // A pause accepted before this commit must retain the staging directory for resume.
+    fun completeExport(c:Context,id:Long,workId:String,uri:String,mime:String,files:JSONArray):Boolean=synchronized(gate) {
+        if(paused(c,id))return@synchronized false
+        check(AVStore(c).mutateActive(id,workId){job->
+            job.put("uri",uri).put("mime",mime).put("files",files)
+                .put("status",DownloadManager.STATUS_SUCCESSFUL).put("detail","")
+        }){"Torrent removed or superseded."}
+        true
     }
     // Publish a resumable terminal state only after the old native worker has closed.
     // The same gate prevents a new claim racing with release.
@@ -278,10 +320,10 @@ internal object TorrentJobs {
         check(!TorrentWorker.active.contains(id)){"Torrent is still stopping; try again."}
         val previous=JSONObject(j.toString())
         controls(c).edit().remove("$id").commit()
-        val work=request(id,j.optBoolean("unmetered"))
-        j.put("status",DownloadManager.STATUS_PENDING).put("work",work.id.toString()).put("detail","Waiting for a transfer slot")
+        val work=request(id,j.optBoolean("unmetered"),j.optBoolean("wifiOnly"))
+        j.put("status",DownloadManager.STATUS_PENDING).put("work",work.id.toString()).put("uidt",Build.VERSION.SDK_INT>=34).put("detail","Waiting for a transfer slot")
         if(store.updateExisting(id,j))try {
-            WorkManager.getInstance(c).enqueueUniqueWork("torrent-$id",ExistingWorkPolicy.REPLACE,work).result.get()
+            schedule(c,id,j,work,ExistingWorkPolicy.REPLACE)
         }catch(e:Exception){
             controls(c).edit().putBoolean("$id",true).commit()
             store.updateExisting(id,previous)
@@ -313,48 +355,48 @@ internal object TorrentJobs {
     }
     fun discard(c:Context,id:Long) {
         controls(c).edit().remove("$id").apply()
-        WorkManager.getInstance(c).cancelUniqueWork("torrent-$id")
+        cancelScheduled(c,id)
         // A running worker owns its directory and removes it after closing native handles.
         if(!TorrentWorker.active.contains(id))root(c,id).deleteRecursively()
     }
 }
 
 class TorrentWorker(context:Context,params:WorkerParameters):Worker(context,params) {
-    private val c=applicationContext
-    private val idKey=inputData.getLong("id",0)
+    companion object {
+        internal val active get()=TorrentRunner.active
+    }
+    override fun doWork():Result = TorrentRunner(applicationContext,inputData.getLong("id",0),id.toString(),
+        {isStopped},{setForegroundAsync(it).get()}).run()
+}
+
+/** Single native execution path shared by legacy WorkManager and Android 14+ UIDT. */
+internal class TorrentRunner(
+    private val c:Context,private val idKey:Long,private val workId:String,
+    private val stopped:()->Boolean,private val initialForeground:(ForegroundInfo)->Unit,
+    private val notificationId:Int=(idKey.hashCode() and Int.MAX_VALUE).coerceAtLeast(1),
+    private val updateNotice:(ForegroundInfo)->Unit={ info->c.getSystemService(NotificationManager::class.java).notify(info.notificationId,info.notification) }
+) {
     private val store=AVStore(c)
+    private val isStopped get()=stopped()
     companion object {
         internal val active=java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
-        private val permits=Semaphore(2,true)
+        private val permits=TorrentSlots()
     }
-    private fun foreground(title:String,bytes:Long,total:Long,detail:String):ForegroundInfo {
-        val nm=c.getSystemService(NotificationManager::class.java)
-        if(Build.VERSION.SDK_INT>=26)nm.createNotificationChannel(NotificationChannel("torrent_transfer","Torrent downloads",NotificationManager.IMPORTANCE_LOW))
-        val n=NotificationCompat.Builder(c,"torrent_transfer").setSmallIcon(R.drawable.ic_av_notification).setContentTitle(title.take(100))
-            .setContentText(detail).setSubText("Downbound Go").setOnlyAlertOnce(true).setOngoing(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setProgress(100,(if(total>0)bytes*100.0/total else 0.0).toInt().coerceIn(0,100),total<=0)
-            .setContentIntent(PendingIntent.getActivity(c,0,Intent(c,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-            .build()
-        val nid=(idKey.hashCode() and Int.MAX_VALUE).coerceAtLeast(1)
-        return if(Build.VERSION.SDK_INT>=29)ForegroundInfo(nid,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else ForegroundInfo(nid,n)
-    }
-    private fun networkReady(unmetered:Boolean):Boolean {
-        val manager=c.getSystemService(android.net.ConnectivityManager::class.java)
-        val network=manager.activeNetwork?:return false
-        val caps=manager.getNetworkCapabilities(network)?:return false
-        return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            (!unmetered || caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
-    }
+    private fun foreground(title:String,bytes:Long,total:Long,detail:String):ForegroundInfo =
+        TorrentTransferNotice.build(c,notificationId,idKey,workId,title,bytes,total,detail)
+
     private fun backgroundStartDenied(e:Throwable):Boolean =
         generateSequence(e){it.cause?.takeIf{next->next!==it}}.take(8).any{
             it.javaClass.simpleName=="ForegroundServiceStartNotAllowedException" || it.message.orEmpty().contains("mAllowStartForeground false")
         }
-    override fun doWork():Result {
-        if(!permits.tryAcquire())return Result.retry()
-        val job=try {TorrentJobs.claim(c,idKey,id.toString())}
-        catch(e:TorrentJobs.ClaimBusy){permits.release();return Result.retry()}
-        catch(e:Exception){permits.release();return Result.failure()}
-        if(job==null){permits.release();return Result.success()}
+    fun run():Result {
+        val port=GoTorrentPreferences.port(c)
+        if(isStopped)return Result.retry()
+        val job=try {
+            TorrentJobs.claim(c,idKey,workId){permits.tryAcquire(GoTorrentPreferences.limit(c),port)}
+        } catch(e:TorrentJobs.ClaimBusy){return Result.retry()}
+        catch(e:Exception){return Result.failure()}
+        if(job==null)return Result.success()
         val root=TorrentJobs.root(c,idKey)
         var session:SessionManager?=null
         var checkpoint:GoTorrentCheckpoint?=null
@@ -375,16 +417,20 @@ class TorrentWorker(context:Context,params:WorkerParameters):Worker(context,para
             if(stats==null)job.remove("torrentStats") else job.put("torrentStats",stats.encode())
             if(status==DownloadManager.STATUS_PAUSED || status==DownloadManager.STATUS_FAILED)
                 terminal=JSONObject(job.toString())
-            else check(store.mutateActive(idKey,id.toString()){job}){"Torrent removed or superseded."}
+            else check(store.mutateActive(idKey,workId){job}){"Torrent removed or superseded."}
         }
         return try {
             check(GoTorrent.supported())
             val total=job.optLong("total")
+            val tree=job.optString("torrentTree")
+            GoFolderDestination.checkAccess(c,tree)
             val title=job.optString("title")
             val initial=foreground(title,job.optLong("bytes"),total,"Checking torrent")
-            setForegroundAsync(initial).get()
+            initialForeground(initial)
             val unmetered=job.optBoolean("unmetered")
-            val waitingLabel=if(unmetered)"Waiting for unmetered network" else "Waiting for network"
+            val wifiOnly=job.optBoolean("wifiOnly")
+            val waitingLabel=if(wifiOnly)"Waiting for Wi-Fi" else if(unmetered)"Waiting for unmetered network" else "Waiting for network"
+            fun networkReady(unmetered:Boolean)=GoTorrentPreferences.networkReady(c,wifiOnly,unmetered)
             if(!networkReady(unmetered)) {
                 check(!isStopped && store.read(idKey)!=null){"Torrent stopped."}
                 if(TorrentJobs.paused(c,idKey)){
@@ -409,7 +455,7 @@ class TorrentWorker(context:Context,params:WorkerParameters):Worker(context,para
             fun startNative():TorrentHandle {
                 val manager=SessionManager()
                 session=manager
-                val settings=GoTorrent.settings(job.optBoolean("utp",true))
+                val settings=GoTorrent.settings(job.optBoolean("utp",true),port)
                     .downloadRateLimit(job.optInt("downKib").coerceIn(0,102400)*1024)
                     .uploadRateLimit(job.optInt("upKib",256).coerceIn(0,102400)*1024)
                 budget=peerBudget()
@@ -466,7 +512,6 @@ class TorrentWorker(context:Context,params:WorkerParameters):Worker(context,para
             var lastCheckpoint=android.os.SystemClock.elapsedRealtime()
             var lastAnnounce=lastCheckpoint
             var lastRecovery=lastCheckpoint
-            var recoveryAttempts=0
             var announceAttempts=0
             var lastBudgetCheck=lastCheckpoint
             val etaEstimator=GoTorrentEta()
@@ -487,17 +532,12 @@ class TorrentWorker(context:Context,params:WorkerParameters):Worker(context,para
                 val s=handle.status()
                 check(!s.errorCode().isError){"Torrent engine: "+s.errorCode().message()}
                 val bytes=s.totalWantedDone().coerceIn(0,total)
-                if(bytes>lastBytes){lastBytes=bytes;lastProgress=System.nanoTime();recoveryAttempts=0}
+                if(bytes>lastBytes){lastBytes=bytes;lastProgress=System.nanoTime()}
                 val rate=s.downloadPayloadRate().coerceAtLeast(0)
                 val now=android.os.SystemClock.elapsedRealtime()
                 val eta=etaEstimator.update(rate.toLong(),now,total,bytes)
-                val phase=when {
-                    s.isFinished && bytes>=total -> "Finishing download"
-                    s.state().toString().contains("CHECK",true)->"Checking pieces"
-                    rate>0->"Downloading"
-                    s.numPeers()==0->"Finding peers"
-                    else->"Waiting for pieces"
-                }
+                val stalledMillis=TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-lastProgress)
+                val phase=GoTorrentPolicy.phase(s.isFinished && bytes>=total,s.state().toString().contains("CHECK",true),rate,s.numPeers(),stalledMillis)
                 val stats=GoTorrentStats(phase,rate.toLong(),s.uploadPayloadRate().coerceAtLeast(0).toLong(),
                     s.numPeers().coerceAtLeast(0),s.numSeeds().coerceAtLeast(0),s.listPeers().coerceAtLeast(0),
                     s.listSeeds().coerceAtLeast(0),s.connectCandidates().coerceAtLeast(0),s.numComplete().takeIf{it>=0},
@@ -512,26 +552,26 @@ class TorrentWorker(context:Context,params:WorkerParameters):Worker(context,para
                     }
                     lastBudgetCheck=now
                 }
-                val stalledMillis=TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-lastProgress)
-                if(!(s.isFinished && bytes==total))check(stalledMillis<TimeUnit.MINUTES.toMillis(30)){"No verified progress for 30 minutes. Resume to retry."}
-                if(GoTorrentPolicy.shouldReconnect(stalledMillis,now-lastRecovery,recoveryAttempts,rate,
-                    s.state().toString().contains("CHECK",true),s.isFinished || bytes>=total)) {
+                // Never terminate a job simply because a swarm is quiet. Keep DHT and peer
+                // state alive; only rebuild after a real network change, not a slow swarm.
+                val currentNetwork=GoTorrentDiscovery.network(c)
+                if(GoTorrentPolicy.networkChanged(sessionNetwork,currentNetwork,now-lastRecovery)) {
                     val retained=closeNative()
-                    state(DownloadManager.STATUS_RUNNING,"Reconnecting to peers; verified pieces retained",retained,total)
-                    recoveryAttempts=(recoveryAttempts+1).coerceAtMost(2)
-                    android.util.Log.i("GoTorrent","Stale transfer; rebuilding native session")
+                    state(DownloadManager.STATUS_RUNNING,"Network changed; reconnecting with verified pieces",retained,total)
                     handle=startNative()
                     lastRecovery=android.os.SystemClock.elapsedRealtime()
                     lastAnnounce=lastRecovery
                     lastCheckpoint=lastRecovery
+                    announceAttempts=0
                     etaEstimator.reset()
                     continue
                 }
                 if(now-lastCheckpoint>=15000 && handle.needSaveResumeData()) {
                     checkpoint?.save(handle);lastCheckpoint=now
                 }
-                if(s.numPeers()>0)announceAttempts=0
-                if(s.numPeers()==0 && now-lastAnnounce>=GoTorrentPolicy.discoveryRetryMillis(announceAttempts)) {
+                if(rate>0)announceAttempts=0
+                if(GoTorrentPolicy.shouldRefreshDiscovery(stalledMillis,now-lastAnnounce,announceAttempts,rate,
+                    s.state().toString().contains("CHECK",true),s.isFinished)) {
                     // The default libtorrent flags respect tracker minimum announce intervals.
                     handle.forceReannounce()
                     if(publicSession)handle.forceDHTAnnounce()
@@ -541,7 +581,7 @@ class TorrentWorker(context:Context,params:WorkerParameters):Worker(context,para
                 }
                 if(now-lastNotify>=1500){
                     state(DownloadManager.STATUS_RUNNING,detail,bytes,total,stats)
-                    val info=foreground(title,bytes,total,detail);c.getSystemService(NotificationManager::class.java).notify(info.notificationId,info.notification)
+                    if(!isStopped)updateNotice(foreground(title,bytes,total,detail))
                     lastNotify=now
                 }
                 if(s.isFinished && bytes==total)break
@@ -567,18 +607,22 @@ class TorrentWorker(context:Context,params:WorkerParameters):Worker(context,para
             state(DownloadManager.STATUS_RUNNING,"Saving verified files",total,total)
             val published=JSONArray()
             val journal=GoTorrentExportJournal(c,root)
+            val custom=tree.takeIf{it.isNotBlank()}?.let{GoTorrentFolderExport(c,it,idKey,title)}
             selected.forEach { file ->
                 check(!isStopped && store.read(idKey)!=null && !TorrentJobs.paused(c,idKey)){"Transfer interrupted"}
                 val source=File(stage,file.path).canonicalFile
                 check(source.path.startsWith(stage.canonicalPath+File.separator) && source.isFile && source.length()==file.size){"Verified file is missing."}
-                val uri=journal.reuse(file.index,source){isStopped || TorrentJobs.paused(c,idKey) || store.read(idKey)==null}?:publish(source,file.path,preview.name,{u->journal.record(file.index,u)},{isStopped || TorrentJobs.paused(c,idKey) || store.read(idKey)==null})
+                val cancelled={isStopped || TorrentJobs.paused(c,idKey) || store.read(idKey)==null}
+                val uri=if(custom!=null)custom.publish(file.index,file.path,source,cancelled)
+                    else journal.reuse(file.index,source,cancelled)?:publish(source,file.path,preview.name,{u->journal.record(file.index,u)},cancelled)
                 exported.add(uri)
                 published.put(JSONObject().put("name",file.path).put("uri",uri.toString()).put("size",file.size))
             }
-            check(!isStopped && store.read(idKey)!=null && !TorrentJobs.paused(c,idKey)){"Transfer interrupted"}
-            job.put("uri",exported.first().toString()).put("mime",mime(selected.first().path)).put("files",published)
-            state(DownloadManager.STATUS_SUCCESSFUL,"",total,total)
-            runCatching{GoCompletionNotice.post(c,idKey,job,title,total,mime(selected.first().path))}
+            check(!isStopped){"Transfer interrupted"}
+            val exportMime=mime(selected.first().path)
+            if(!TorrentJobs.completeExport(c,idKey,workId,exported.first().toString(),exportMime,published))
+                return Result.success() // finish() publishes the pause after cleanup.
+            runCatching{GoCompletionNotice.post(c,idKey,job,title,total,exportMime)}
             root.deleteRecursively()
             Result.success()
         } catch(e:LinkageError) {
@@ -586,8 +630,8 @@ class TorrentWorker(context:Context,params:WorkerParameters):Worker(context,para
             Result.failure()
         } catch(e:Exception) {
             if(backgroundStartDenied(e)){
-                if(store.read(idKey)!=null)runCatching{state(DownloadManager.STATUS_PAUSED,"Android restricted background restart. Open Downbound and resume.")}
-                Result.success()
+                if(store.read(idKey)!=null)runCatching{state(DownloadManager.STATUS_PENDING,"Android deferred background restart; verified pieces retained")}
+                Result.retry()
             } else if(store.read(idKey)!=null && TorrentJobs.paused(c,idKey)) {
                 runCatching{state(DownloadManager.STATUS_PAUSED,"Paused; verified files retained")}
                 Result.success()
@@ -605,7 +649,7 @@ class TorrentWorker(context:Context,params:WorkerParameters):Worker(context,para
             runCatching{session?.stop()}
             // Visible exports remain user-owned; a journal prevents duplicates on retry.
             if(store.read(idKey)==null)root.deleteRecursively()
-            try { TorrentJobs.finish(c,idKey,id.toString(),terminal) }
+            try { TorrentJobs.finish(c,idKey,workId,terminal) }
             finally { permits.release() }
         }
     }

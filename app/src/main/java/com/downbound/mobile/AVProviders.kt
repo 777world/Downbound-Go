@@ -11,7 +11,7 @@ import java.net.URL
 enum class EngineMode { AUTO, NATIVE, YTDLP }
 object AVPreferences {
     private fun prefs(c: Context) = c.getSharedPreferences("downbound_preferences", Context.MODE_PRIVATE)
-    fun mode(c: Context) = runCatching { EngineMode.valueOf(prefs(c).getString("engine_mode","AUTO")!!) }.getOrDefault(EngineMode.AUTO)
+    fun mode(c: Context) = runCatching { EngineMode.valueOf(prefs(c).getString("engine_mode",AVEnginePolicy.defaultMode.name)!!) }.getOrDefault(AVEnginePolicy.defaultMode)
     fun setMode(c: Context,m: EngineMode) { prefs(c).edit { putString("engine_mode",m.name) } }
     fun connections(c: Context) = prefs(c).getInt("connections",8).coerceIn(1,60)
     fun setConnections(c: Context,n:Int) { prefs(c).edit { putInt("connections",n.coerceIn(1,60)) } }
@@ -179,8 +179,7 @@ object AVPublicProvider {
                     repeat(4) {
                     val left=(9000-((System.nanoTime()-started)/1000000)).toInt()
                     if(left<=0) throw java.net.SocketTimeoutException("Public media validation timed out.")
-                    AVNetworkPolicy.requirePublic(current)
-                    val conn=URL(current).openConnection() as java.net.HttpURLConnection
+                    val conn=AVNetworkPolicy.openConnection(current)
                     try {
                         conn.instanceFollowRedirects=false
                         conn.connectTimeout=minOf(left,2500)

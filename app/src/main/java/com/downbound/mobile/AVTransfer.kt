@@ -489,8 +489,7 @@ class AVWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
             var restartRequest=false
             while (redirects<=6) {
                 check(active())
-                AVNetworkPolicy.requirePublic(url)
-                val next=URL(url).openConnection() as HttpURLConnection
+                val next=AVNetworkPolicy.openConnection(url)
                 conn=next
                 connection=next
                 next.instanceFollowRedirects=false
@@ -616,8 +615,7 @@ class AVWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
                 response.disconnect()
                 try {
                     AVSegments.transfer(file,total,etag!!,countConnections,open={
-                        AVNetworkPolicy.requirePublic(url)
-                        (URL(url).openConnection() as HttpURLConnection).apply {
+                        AVNetworkPolicy.openConnection(url).apply {
                             connectTimeout=12000
                             readTimeout=12000
                             setRequestProperty("User-Agent","Downbound/0.2 (Android)")

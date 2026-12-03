@@ -9,7 +9,7 @@
 
 <p align="center">Download social media, files and torrents on Android.<br>Built around our own AV Engine.</p>
 
-<p align="center"><strong>Android 7.1+ &middot; Development preview 0.28.6 &middot; GPL-3.0</strong></p>
+<p align="center"><strong>Android 7.1+ &middot; Release 0.28.7 &middot; GPL-3.0</strong></p>
 
 <p align="center">
   <a href="#social-media-downloads">Social media</a> &middot;
@@ -47,6 +47,8 @@ X is also supported for eligible public media links. Source changes, login requi
 
 Downbound Go combines its own download technology with established open-source components. Users can choose the right engine for their media source without leaving the application.
 
+By default, supported social-media links use the AV Engine without automatic yt-dlp fallback. You can switch engines manually for an individual download. YouTube uses yt-dlp for format discovery and AV Transfer for eligible direct media; Automatic mode remains an explicit opt-in.
+
 | Engine | Role |
 | --- | --- |
 | **AV Engine** | Downbound's first-party engine for supported media extraction, native HTTP transfers, range resume and supported HLS video-on-demand streams. |
@@ -68,7 +70,9 @@ The AV Engine is developed as part of Downbound Go. It is not a rebrand of yt-dl
 - Open torrent files or magnet links and select individual files.
 - Track progress, live download and upload rates, connected seeders, peers and estimated completion time.
 - View tracker estimates when available, separately from connected peer counts.
-- Pause and resume, choose transfer limits and manage seeding preferences.
+- Pause and resume, choose transfer limits, Wi-Fi-only policy and manage seeding preferences.
+- Pause torrents directly from their progress notification.
+- Choose a dedicated torrent destination folder; exported files are hash-verified and existing files are not overwritten.
 - Adaptive peer connection budgets, discovery backoff and in-memory public DHT routing state.
 
 **Android experience**
@@ -110,9 +114,9 @@ Requirements: JDK 17, Android SDK 36 and the included Gradle wrapper.
 
 On Windows, use `gradlew.bat`. The build produces ABI-specific APKs in `app/build/outputs/apk/release/` for ARM64, ARMv7 and x86-64.
 
-The current verified development snapshot passed 196 unit tests and produced three verified APKs, with zero Lint errors. The remaining warnings, unverified providers and device-testing limits are documented in the validation report.
+The v0.28.7 source snapshot passed 206 unit tests (zero failures), release lint (zero errors; 81 warnings), release assembly and Android instrumentation on an Android 13 x86-64 emulator. The three ABI-specific release APKs are aligned for 16 KB page-size compatibility. Android 14?16 UIDT behavior, physical-device performance, Wi-Fi transition stress and broader provider compatibility remain unverified; see docs/VALIDATION.md.
 
-Development APKs are debug-signed. A production-signed public release is not yet published. Keep signing keys, personal data and development credentials outside Git.
+Production APKs are signed with the Downbound Go release certificate. Its private keystore and password are never committed to Git or attached to a public release. GitHub Actions uses the protected `downbound-go-production` environment for signing (see [production signing and release](docs/PRODUCTION_SIGNING.md)); maintain a separate recoverable backup outside source control.
 
 ## Downbound ecosystem
 

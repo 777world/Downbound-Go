@@ -2,15 +2,19 @@ package com.downbound.mobile
 import org.junit.Assert.*
 import org.junit.Test
 class GoTorrentPolicyTest {
- @Test fun staleRecoveryBacksOffAndRespectsProgress(){
-   assertFalse(GoTorrentPolicy.shouldReconnect(89999,90000,0,0,false,false))
-   assertTrue(GoTorrentPolicy.shouldReconnect(90000,90000,0,0,false,false))
-   assertFalse(GoTorrentPolicy.shouldReconnect(180000,179999,1,0,false,false))
-   assertTrue(GoTorrentPolicy.shouldReconnect(180000,180000,1,0,false,false))
-   assertTrue(GoTorrentPolicy.shouldReconnect(360000,360000,2,0,false,false))
-   assertFalse(GoTorrentPolicy.shouldReconnect(360000,360000,2,1,false,false))
-   assertFalse(GoTorrentPolicy.shouldReconnect(360000,360000,2,0,true,false))
-   assertFalse(GoTorrentPolicy.shouldReconnect(360000,360000,2,0,false,true))
+ @Test fun quietSwarmDoesNotTriggerARebuildAndDiscoveryBacksOff(){
+   assertFalse(GoTorrentPolicy.shouldRefreshDiscovery(59999,60000,0,0,false,false))
+   assertTrue(GoTorrentPolicy.shouldRefreshDiscovery(60000,60000,0,0,false,false))
+   assertFalse(GoTorrentPolicy.shouldRefreshDiscovery(120000,119999,1,0,false,false))
+   assertTrue(GoTorrentPolicy.shouldRefreshDiscovery(259200000,480000,3,0,false,false))
+   assertFalse(GoTorrentPolicy.shouldRefreshDiscovery(259200000,480000,3,1,false,false))
+   assertFalse(GoTorrentPolicy.shouldRefreshDiscovery(259200000,480000,3,0,true,false))
+   assertFalse(GoTorrentPolicy.shouldRefreshDiscovery(259200000,480000,3,0,false,true))
+   assertEquals("No peers yet; retrying",GoTorrentPolicy.phase(false,false,0,0,259200000))
+   assertEquals("Waiting for available pieces; retrying",GoTorrentPolicy.phase(false,false,0,4,259200000))
+   assertFalse(GoTorrentPolicy.networkChanged(1L,1L,259200000))
+   assertFalse(GoTorrentPolicy.networkChanged(1L,2L,4999))
+   assertTrue(GoTorrentPolicy.networkChanged(1L,2L,5000))
  }
  @Test fun etaHandlesNoPeersAndCompletion(){
    assertNull(GoTorrentPolicy.etaSeconds(100,0,0))

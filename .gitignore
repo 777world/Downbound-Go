@@ -1,4 +1,6 @@
 # Android / Gradle
+*.aar
+/third_party_source/
 .gradle/
 .kotlin/
 .idea/

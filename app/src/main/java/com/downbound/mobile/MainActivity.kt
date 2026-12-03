@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
         lastClipboard=url
         clipboardLink=(++clipEvent) to url
     }
-    override fun onStart() { super.onStart();clipboard.addPrimaryClipChangedListener(listener);lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { AVYtdlpUpdates.schedule(applicationContext);val store=AVStore(applicationContext);store.abandonedSaf().forEach{job->GoStageFiles.withJobLock(job){GoFolderDestination.cleanup(applicationContext,store,job)}};store.abandonedMedia().forEach{job->GoStageFiles.withJobLock(job){GoMediaExportJournal.cleanupAbandoned(applicationContext,store,job)}} } }
+    override fun onStart() { super.onStart();clipboard.addPrimaryClipChangedListener(listener);lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { AVYtdlpUpdates.schedule(applicationContext);TorrentJobs.reconcile(applicationContext);val store=AVStore(applicationContext);store.abandonedSaf().forEach{job->GoStageFiles.withJobLock(job){GoFolderDestination.cleanup(applicationContext,store,job)}};store.abandonedMedia().forEach{job->GoStageFiles.withJobLock(job){GoMediaExportJournal.cleanupAbandoned(applicationContext,store,job)}} } }
     override fun onStop() { clipboard.removePrimaryClipChangedListener(listener);super.onStop() }
     override fun onWindowFocusChanged(hasFocus:Boolean) { super.onWindowFocusChanged(hasFocus);if(hasFocus) importClipboard() }
 
