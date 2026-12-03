@@ -92,6 +92,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -135,7 +136,7 @@ fun DownboundApp(sharedLink: String?, clipboardLink: Pair<Long,String>? = null,l
     var feedback by rememberSaveable { mutableStateOf<String?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var showSupport by rememberSaveable { mutableStateOf(false) }
-    var supportVisit by remember { mutableStateOf(0) }
+    var supportVisit by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
         val owner=context.findHostActivity() as? androidx.lifecycle.LifecycleOwner
         if(owner!=null) owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {

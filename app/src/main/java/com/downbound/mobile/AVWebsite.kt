@@ -23,10 +23,10 @@ internal object AVWebsite {
         var current=url
         val deadline=System.nanoTime()+3_000_000_000L
         repeat(4) {
-            AVNetworkPolicy.requirePublic(current)
+
             val remaining=((deadline-System.nanoTime())/1_000_000).toInt()
             if(remaining<=0)return null
-            val c=URL(current).openConnection() as HttpURLConnection
+            val c=AVNetworkPolicy.openConnection(current)
             try {
                 c.requestMethod="HEAD";c.instanceFollowRedirects=false
                 c.connectTimeout=remaining;c.readTimeout=remaining

@@ -7,6 +7,8 @@ import android.webkit.WebChromeClient
 import android.webkit.CookieManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -99,7 +101,7 @@ internal fun AVBrowser(modifier:Modifier,onAnalyze:(String)->Unit,onQueued:()->U
     }
     detected?.let { result ->
         AlertDialog(onDismissRequest={detected=null},title={Text(tr("Detected videos"))},
-            text={Column {
+            text={Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(result.title,style=MaterialTheme.typography.bodyMedium,maxLines=2)
                 result.items.forEachIndexed { i,_ ->
                     Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {

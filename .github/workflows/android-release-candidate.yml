@@ -1,0 +1,97 @@
+name: Android release candidate
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: downbound-production-candidate
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Test and build unsigned release
+        run: bash ./gradlew --no-daemon --console=plain :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+      - name: Stage unsigned APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p unsigned
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            apk="app/build/outputs/apk/release/app-$abi-release-unsigned.apk"
+            test -f "$apk"
+            cp "$apk" "unsigned/app-$abi-unsigned.apk"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: unsigned-apks
+          path: unsigned/*.apk
+          if-no-files-found: error
+          retention-days: 3
+
+  sign:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: unsigned-apks
+          path: unsigned
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android build tools
+        run: sdkmanager --install 'build-tools;36.0.0'
+      - name: Sign and verify the three release candidates
+        shell: bash
+        env:
+          RELEASE_KEYSTORE_B64: ${{ secrets.DOWNBOUND_RELEASE_KEYSTORE_B64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.DOWNBOUND_RELEASE_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$RELEASE_KEYSTORE_B64"
+          test -n "$RELEASE_STORE_PASSWORD"
+          key="$(mktemp "$RUNNER_TEMP/downbound-key.XXXXXX")"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$RELEASE_KEYSTORE_B64" | base64 --decode > "$key"
+          unset RELEASE_KEYSTORE_B64
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          expected="0f7a5bce694f8dd8cff50d0ab30109c133939832a4277e914798b8b8db66c013"
+          mkdir -p signed
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            input="unsigned/app-$abi-unsigned.apk"
+            aligned="$RUNNER_TEMP/app-$abi-aligned.apk"
+            output="signed/app-$abi-release.apk"
+            "$bt/zipalign" -P 16 -f 4 "$input" "$aligned"
+            "$bt/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias downbound-go-release --ks-pass env:RELEASE_STORE_PASSWORD --key-pass env:RELEASE_STORE_PASSWORD --out "$output" "$aligned"
+            "$bt/zipalign" -c -P 16 4 "$output"
+            fingerprint="$("$bt/apksigner" verify --verbose --print-certs "$output" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+            test "$fingerprint" = "$expected"
+            "$bt/aapt2" dump badging "$output" | grep -E "^package: name='com\.downbound\.mobile' versionCode='[0-9]+' versionName='[^']+'"
+            rm -f "$aligned"
+          done
+          unset RELEASE_STORE_PASSWORD
+          (cd signed && sha256sum *.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signed-release-candidates
+          path: signed/
+          if-no-files-found: error
+          retention-days: 7

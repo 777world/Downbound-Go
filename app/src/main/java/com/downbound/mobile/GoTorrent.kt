@@ -103,8 +103,7 @@ internal object GoTorrent {
         var u=URL(raw)
         repeat(5) {
             require(u.protocol=="https" && u.userInfo==null && u.port in listOf(-1,443)){"Only public HTTPS torrent links are supported."}
-            require(InetAddress.getAllByName(u.host).all { !it.isAnyLocalAddress && !it.isLoopbackAddress && !it.isLinkLocalAddress && !it.isSiteLocalAddress && !it.isMulticastAddress && !(it.address.size==16 && (it.address[0].toInt() and 254)==252) }){"Local torrent URLs are not supported."}
-            val c=u.openConnection() as HttpURLConnection
+            val c=AVNetworkPolicy.openConnection(u.toString())
             c.connectTimeout=10000;c.readTimeout=10000;c.instanceFollowRedirects=false
             try{
                 if(c.responseCode in 300..399){u=URL(u,c.getHeaderField("Location")?:error("Missing redirect"));return@repeat}

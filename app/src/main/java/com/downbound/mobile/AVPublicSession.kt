@@ -38,11 +38,10 @@ internal class AVPublicSession {
     fun page(input:String,started:Long,referer:String?=null):Pair<String,Document> {
         var url=input
         repeat(5) {
-            AVNetworkPolicy.requirePublic(url)
             if(AVPublicAccess.isLoginDestination(url)) throw AVSourceUnavailable()
             val remaining=(6500-((System.nanoTime()-started)/1000000)).toInt()
             require(remaining>0) {"Public page request timed out."}
-            val c=URL(url).openConnection() as HttpURLConnection
+            val c=AVNetworkPolicy.openConnection(url)
             try {
                 c.instanceFollowRedirects=false;c.connectTimeout=remaining;c.readTimeout=remaining
                 prepare(c,referer)

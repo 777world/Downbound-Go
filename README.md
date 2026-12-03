@@ -47,6 +47,8 @@ X is also supported for eligible public media links. Source changes, login requi
 
 Downbound Go combines its own download technology with established open-source components. Users can choose the right engine for their media source without leaving the application.
 
+By default, supported social-media links use the AV Engine without automatic yt-dlp fallback. You can switch engines manually for an individual download. YouTube uses yt-dlp for format discovery and AV Transfer for eligible direct media; Automatic mode remains an explicit opt-in.
+
 | Engine | Role |
 | --- | --- |
 | **AV Engine** | Downbound's first-party engine for supported media extraction, native HTTP transfers, range resume and supported HLS video-on-demand streams. |

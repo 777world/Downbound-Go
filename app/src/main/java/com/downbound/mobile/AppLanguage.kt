@@ -211,6 +211,8 @@ private val uiTranslations = mapOf(
     "selected" to Pair("s\u00e9lectionn\u00e9(s)","\u0645\u062d\u062f\u062f"),
     "Download engine" to Pair("Moteur de t\u00e9l\u00e9chargement","\u0645\u062d\u0631\u0643 \u0627\u0644\u062a\u0646\u0632\u064a\u0644"),
     "Automatic" to Pair("Automatique","\u062a\u0644\u0642\u0627\u0626\u064a"),
+    "AV Engine" to Pair("Moteur AV","\u0645\u062d\u0631\u0643 AV"),
+    "AV Engine only" to Pair("Moteur AV uniquement","\u0645\u062d\u0631\u0643 AV \u0641\u0642\u0637"),
     "Use the best supported engine for this platform." to Pair("Utilise le moteur adapt\u00e9 \u00e0 cette plateforme.","\u064a\u0633\u062a\u062e\u062f\u0645 \u0627\u0644\u0645\u062d\u0631\u0643 \u0627\u0644\u0645\u0646\u0627\u0633\u0628 \u0644\u0647\u0630\u0647 \u0627\u0644\u0645\u0646\u0635\u0629."),
     "Use AV Engine without fallback." to Pair("Utiliser AV Engine sans moteur de secours.","\u0627\u0633\u062a\u062e\u062f\u0627\u0645 AV Engine \u062f\u0648\u0646 \u062a\u0628\u062f\u064a\u0644 \u062a\u0644\u0642\u0627\u0626\u064a."),
     "Use yt-dlp for extraction." to Pair("Utiliser yt-dlp pour l\u2019extraction.","\u0627\u0633\u062a\u062e\u062f\u0627\u0645 yt-dlp \u0644\u0627\u0633\u062a\u062e\u0631\u0627\u062c \u0627\u0644\u0648\u0633\u0627\u0626\u0637."),
