@@ -7,11 +7,12 @@
   Downbound Go
 </h1>
 
-<p align="center">A native Android download manager for files, media and torrents.<br>Built around our own AV Engine.</p>
+<p align="center">Download social media, files and torrents on Android.<br>Built around our own AV Engine.</p>
 
 <p align="center"><strong>Android 7.1+ &middot; Development preview 0.28.6 &middot; GPL-3.0</strong></p>
 
 <p align="center">
+  <a href="#social-media-downloads">Social media</a> &middot;
   <a href="#engines">Engines</a> &middot;
   <a href="#features">Features</a> &middot;
   <a href="#performance">Performance</a> &middot;
@@ -24,6 +25,23 @@
 </p>
 
 <p align="center"><sub>Actual Android emulator capture inside an illustrative handset frame. Public Sintel test transfer; not a maximum-speed claim.</sub></p>
+
+## Social media downloads
+
+<p align="center">
+  <img src="docs/visuals/social-media.svg" alt="Download supported media from YouTube, TikTok, Instagram and Facebook using the AV Engine and yt-dlp" width="100%">
+</p>
+
+Share a supported link directly to Downbound Go from your favorite Android app, or paste it into the download workspace. The first-party **AV Engine** and **yt-dlp** provide complementary extraction paths.
+
+| Platform | Media support |
+| --- | --- |
+| **YouTube** | Supported videos, audio formats, quality options and subtitles when available. |
+| **TikTok** | Supported short-form videos and available media formats. |
+| **Instagram** | Supported posts, reels and carousel media where extraction is available. |
+| **Facebook** | Supported public video posts and available formats. |
+
+X is also supported for eligible public media links. Source changes, login requirements, regional restrictions and format availability can affect individual downloads. These platforms are not affiliated with Downbound Go.
 
 ## Engines
 
