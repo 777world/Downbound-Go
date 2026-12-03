@@ -1,4 +1,4 @@
-# Validation ? 2026-12-03
+# Validation - 2026-12-03
 
 Android 13 x86-64 emulator; version 0.28.6 (65). 196 unit tests passed, zero failures, zero lint errors (79 warnings, 6 hints). All three ABI APK signatures verified. Candidates are debug-signed.
 
@@ -25,6 +25,8 @@ Mean completion: 86.88 s before, 79.22 s after (8.8% lower). The sample is too s
 
 ## Limitations
 
-No controlled official BitTorrent/?Torrent comparison, physical-device battery or thermal benchmark, or proof of line-rate throughput. Vimeo and Reddit remain unverified for the tested links. Latest UI needs broader RTL/light-mode accessibility verification. Production signing and third-party redistribution review are outstanding.
+No controlled official BitTorrent/uTorrent comparison, physical-device battery or thermal benchmark, or proof of line-rate throughput. Vimeo and Reddit remain unverified for the tested links. Latest UI needs broader RTL/light-mode accessibility verification. Production signing and third-party redistribution review are outstanding.
 
 Fixture: https://webtorrent.io/torrents/sintel.torrent
+
+[Sanitized benchmark samples](benchmarks/sintel-2026-12-03.json) preserve all four runs, with numeric transfer rates, connected peer counts, byte counts, memory snapshots and integrity results. No job IDs, private URLs, raw diagnostic logs or peer IP addresses are included.

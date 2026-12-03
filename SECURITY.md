@@ -1,7 +1,7 @@
-# Security
+# Security policy
 
-Do not include credentials, private tracker URLs, peer IP addresses, personal downloads, or signing keys in issues or pull requests.
+Report suspected vulnerabilities privately to the repository maintainer. Include affected version, impact, reproduction steps and redacted diagnostics. Use GitHub private vulnerability reporting if enabled. Do not publish exploit details or unpatched vulnerabilities in public issues.
 
-Report suspected vulnerabilities privately to the repository maintainer. Include the affected version, reproduction steps and a redacted diagnostic if possible.
+Never commit passwords, access tokens, private keys, signing material, browser profiles, private tracker URLs, peer IP addresses, personal downloads or local application data. If a credential is exposed, revoke or rotate it immediately; deleting a file in a later commit does not remove its history.
 
-Development APKs are debug-signed. Do not treat them as production releases.
+Development APKs are debug-signed. Production releases require separate signing and security review. Do not store signing passwords in Gradle files, shell scripts or Git history.
