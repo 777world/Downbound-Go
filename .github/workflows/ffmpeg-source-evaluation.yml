@@ -1,0 +1,48 @@
+name: FFmpeg source-build evaluation
+on:
+  push:
+    branches: [review/ffmpeg-source-rebuild]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a, x86_64]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          repository: FFmpeg/FFmpeg
+          ref: bfc1195a2bc9b3d88cd4d1fddfb23193a6ef08ee
+          path: third_party_source/ffmpeg
+          persist-credentials: false
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: ''
+      - name: Install pinned NDK
+        run: sdkmanager --install 'ndk;28.2.13676358'
+      - name: Build and capture corresponding source
+        env:
+          ANDROID_ABI: ${{ matrix.abi }}
+        run: |
+          set -euo pipefail
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          export FFMPEG_SOURCE="$GITHUB_WORKSPACE/third_party_source/ffmpeg"
+          export BUILD_JOBS=2
+          bash scripts/build_ffmpeg_from_source.sh "$RUNNER_TEMP/ffmpeg-result"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ffmpeg-source-build-${{ matrix.abi }}
+          path: |
+            ${{ runner.temp }}/ffmpeg-result/bin/
+            ${{ runner.temp }}/ffmpeg-result/records/
+            ${{ runner.temp }}/ffmpeg-result/ffmpeg-7.1.6-source.tar.gz
+            ${{ runner.temp }}/ffmpeg-result/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
