@@ -9,74 +9,8 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/review/downbound-go-v0.28.7-security-20261203'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Set up Android SDK command-line tools
-        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
-        with:
-          packages: ''
-      - name: Install Android SDK and NDK
-        run: |
-          set -euo pipefail
-          sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
-          sudo apt-get update
-          sudo apt-get install -y ninja-build
-          cmake --version
-          ninja --version
-      - name: Checkout pinned libwebp source
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-        with:
-          repository: webmproject/libwebp
-          ref: 4fa21912338357f89e4fd51cf2368325b59e9bd9
-          path: third_party_source/libwebp-1.6.0-src
-          persist-credentials: false
-      - name: Rebuild the patched 16 KB FFmpeg AAR
-        run: |
-          set -euo pipefail
-          python3 scripts/patch_ffmpeg_16k.py \
-            --ndk "$ANDROID_HOME/ndk/28.2.13676358" \
-            --source third_party_source/libwebp-1.6.0-src \
-            --output app/libs/ffmpeg-0.18.1-16k.aar
-      - name: Test, lint and assemble release APKs
-        run: |
-          set -euo pipefail
-          bash ./gradlew --no-daemon --console=plain \
-            :app:testReleaseUnitTest \
-            :app:lintRelease \
-            :app:assembleRelease \
-            :app:assembleReleaseAndroidTest
-      - name: Verify native ELF and APK alignment
-        run: |
-          set -euo pipefail
-          python3 scripts/verify_android_apk_alignment.py \
-            --apk-dir app/build/outputs/apk/release \
-            --ndk "$ANDROID_HOME/ndk/28.2.13676358" \
-            --build-tools "$ANDROID_HOME/build-tools/36.0.0"
-      - name: Stage unsigned APKs
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p unsigned
-          for abi in arm64-v8a armeabi-v7a x86_64; do
-            apk="app/build/outputs/apk/release/app-$abi-release-unsigned.apk"
-            test -f "$apk"
-            cp "$apk" "unsigned/app-$abi-unsigned.apk"
-          done
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: unsigned-apks
-          path: unsigned/*.apk
-          if-no-files-found: error
-          retention-days: 3
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ffmpeg-source-evaluation.yml
 
   sign:
     needs: build

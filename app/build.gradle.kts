@@ -85,3 +85,18 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
+
+val verifySourceFFmpeg by tasks.registering {
+    group = "verification"
+    val runtimeDir = layout.projectDirectory.dir("libs/source-ffmpeg")
+    inputs.dir(runtimeDir)
+    doLast {
+        for (abi in listOf("arm64-v8a", "armeabi-v7a", "x86_64")) {
+            for (name in listOf("libffmpeg.so", "libffprobe.so")) {
+                val file = runtimeDir.file("$abi/$name").asFile
+                check(file.isFile && file.length() > 1_000_000) { "Missing source-built runtime: $abi/$name" }
+            }
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(verifySourceFFmpeg) }

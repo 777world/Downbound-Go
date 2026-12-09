@@ -1,7 +1,6 @@
 name: FFmpeg source-build evaluation
 on:
-  push:
-    branches: [review/ffmpeg-source-rebuild]
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -87,9 +86,16 @@ jobs:
             --ndk "$ANDROID_HOME/ndk/28.2.13676358" \
             --build-tools "$ANDROID_HOME/build-tools/36.0.0" \
             --source-ffmpeg-dir app/libs/source-ffmpeg
+      - name: Stage verified unsigned APKs
+        run: |
+          set -euo pipefail
+          mkdir unsigned
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            cp "app/build/outputs/apk/release/app-$abi-release-unsigned.apk" "unsigned/app-$abi-unsigned.apk"
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ffmpeg-integration-unsigned
-          path: app/build/outputs/apk/release/*.apk
+          name: unsigned-apks
+          path: unsigned/*.apk
           if-no-files-found: error
           retention-days: 7

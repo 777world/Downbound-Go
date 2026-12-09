@@ -11,14 +11,20 @@ out="${1:?Specify a new output directory}"
 test "$(git -C "$src" rev-parse HEAD)" = "$rev"
 test -z "$(git -C "$src" status --porcelain)"
 test "$(cat "$src/RELEASE")" = "7.1.6"
-# version.sh accepts this variable. Match the pinned release's own RELEASE
-# file rather than the abbreviated hash from a shallow clone.
-export revision="$(cat "$src/RELEASE")"
+release_version="$(cat "$src/RELEASE")"
 grep -Eq '^Pkg.Revision *= *28\.2\.13676358$' "$ndk/source.properties"
 test ! -e "$out"
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
-mkdir "$out/build" "$out/bin" "$out/records"
+mkdir "$out/build" "$out/bin" "$out/records" "$out/source"
+# Build from an archived source tree, not a shallow Git worktree. FFmpeg's
+# version.sh uses VERSION in preference to git describe. Record this generated
+# build input explicitly and include it in the corresponding-source archive.
+git -C "$src" archive --format=tar "$rev" | tar -xf - -C "$out/source"
+src="$out/source"
+printf '%s\n' "$release_version" > "$src/VERSION"
+test "$(sh "$src/ffbuild/version.sh" "$src")" = "$release_version"
+tar -C "$out" --transform='s,^source,ffmpeg-7.1.6,' -czf "$out/ffmpeg-7.1.6-source.tar.gz" source
 abi="${ANDROID_ABI:-arm64-v8a}"
 case "$abi" in
  arm64-v8a) arch=aarch64; triple=aarch64-linux-android;;
@@ -53,12 +59,17 @@ done
 cp config.h ffbuild/config.mak ffbuild/config.log "$out/records/"
 cp "$ndk/source.properties" "$out/records/ndk-source.properties"
 "$cc" --version > "$out/records/compiler.txt"
-git -C "$src" archive --format=tar.gz --prefix=ffmpeg-7.1.6/ "$rev" > "$out/ffmpeg-7.1.6-source.tar.gz"
+cp "$src/VERSION" "$out/records/VERSION"
 cp "$src/COPYING.GPLv3" "$out/records/"
 cp "$root/scripts/build_ffmpeg_from_source.sh" "$out/records/"
 printf '%s\n' "$rev" > "$out/records/source-revision.txt"
-printf '%s\n' "$revision" > "$out/records/reported-version.txt"
-grep -F '#define FFMPEG_VERSION "7.1.6"' libavutil/ffversion.h
+printf '%s\n' "$release_version" > "$out/records/reported-version.txt"
+if ! grep -Fx '#define FFMPEG_VERSION "7.1.6"' libavutil/ffversion.h; then
+    cat libavutil/ffversion.h >&2
+    echo "Unexpected generated FFmpeg version header" >&2
+    exit 1
+fi
+cp libavutil/ffversion.h "$out/records/"
 python3 - "$out/bin" <<'PY'
 import pathlib,struct,sys
 for p in pathlib.Path(sys.argv[1]).glob("*.so"):
