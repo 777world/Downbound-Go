@@ -7,23 +7,29 @@
   Downbound Go
 </h1>
 
-<p align="center">Download social media, files and torrents on Android.<br>Built around our own AV Engine.</p>
-
-<p align="center"><strong>Android 7.1+ &middot; GPL-3.0</strong></p>
+<p align="center">Download files, media and torrents on Android.<br>Powered by the AV Engine.</p>
 
 <p align="center">
-  <a href="https://github.com/777world/Downbound-Go/releases/download/v0.28.6-preview/Downbound-Go-0.28.6-ARM64.apk"><img src="docs/visuals/buttons/download.svg" alt="Download Android ARM64 preview" width="200" height="42"></a>
-  &nbsp;
-  <a href="https://github.com/777world/Downbound-Go/releases">All releases</a>
+  <a href="https://github.com/777world/Downbound-Go/releases/download/v0.28.6-preview/Downbound-Go-0.28.6-ARM64.apk"><img src="docs/visuals/buttons/download.svg" alt="Download Android ARM64 preview" width="208" height="44"></a>
 </p>
-<p align="center"><sub>Available build: 0.28.6 preview (debug-signed). Production release pending validation and distribution review.</sub></p>
+
+<p align="center"><sub>0.28.6 preview &middot; ARM64 &middot; Android 7.1+</sub></p>
 
 <p align="center">
-  <a href="#social-media-downloads">Social media</a> &middot;
-  <a href="#engines">Engines</a> &middot;
-  <a href="#features">Features</a> &middot;
-  <a href="#performance">Performance</a> &middot;
-  <a href="#development">Development</a> &middot;
+  <a href="https://github.com/777world/Downbound-Go/releases">All releases</a>
+  &nbsp;&middot;&nbsp;
+  <a href="docs/RELEASE_NOTES-0.28.8.md">Release notes</a>
+  &nbsp;&middot;&nbsp;
+  <a href="LICENSE">GPL-3.0</a>
+</p>
+
+<p align="center">
+  <a href="#features">Features</a>
+  &nbsp;&middot;&nbsp;
+  <a href="#engines">Engines</a>
+  &nbsp;&middot;&nbsp;
+  <a href="#performance">Performance</a>
+  &nbsp;&middot;&nbsp;
   <a href="https://github.com/777world/Downbound">Windows edition</a>
 </p>
 
@@ -112,6 +118,8 @@ Download only content you are authorized to save. No DRM bypass or affiliation w
 [Security policy](SECURITY.md) &middot; [Contribution guidelines](CONTRIBUTING.md)
 
 ## Development
+
+The available APK is the debug-signed 0.28.6 preview. Production publication of 0.28.8 remains pending signing, validation and distribution review.
 
 Requirements: JDK 17, Android SDK 36, NDK 28.2.13676358, Python, CMake, Ninja and the included Gradle wrapper. Rebuild the pinned FFmpeg AAR first using the instructions in [third-party notes](docs/THIRD_PARTY.md).
 
