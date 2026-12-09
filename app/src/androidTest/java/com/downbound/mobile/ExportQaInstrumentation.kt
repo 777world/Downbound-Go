@@ -8,9 +8,11 @@ import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
+import com.yausername.ffmpeg.FFmpeg
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 /** Explicit QA APK only; never included in the shipping APK. Run only on a disposable emulator. */
 class ExportQaInstrumentation:Instrumentation() {
@@ -42,7 +44,9 @@ class ExportQaInstrumentation:Instrumentation() {
                 "torrent-prepare"->TorrentExportQa.prepare(c)
                 "torrent-verify"->TorrentExportQa.verify(c)
                 "torrent-lifecycle"->TorrentLifecycleQa.verify(c)
-                else->error("Specify prepare or verify")
+                "torrent-folder"->TorrentFolderQa.verify(c)
+                "ffmpeg-native"->ffmpegNative(c)
+                else->error("Specify prepare, verify, or ffmpeg-native")
             }
             result.putString("stream","\nEXPORT_QA_"+phase.uppercase()+"_PASS\n")
             finish(Activity.RESULT_OK,result)
@@ -118,5 +122,49 @@ class ExportQaInstrumentation:Instrumentation() {
         c.contentResolver.delete(tamperedUri,null,null)
         store.delete(completed);store.delete(pending)
         check(manifest.delete())
+    }
+
+    /** Loads the exact FFmpeg payload and exercises native plugin discovery/linking. */
+    private fun ffmpegNative(c: Context) {
+        val app = c.applicationContext
+        FFmpeg.init(app)
+        val nativeDir = File(app.applicationInfo.nativeLibraryDir)
+        val ffmpeg = File(nativeDir, "libffmpeg.so")
+        val cxx = File(nativeDir, "libc++_shared.so")
+        val ffmpegLibDir = File(app.noBackupFilesDir, "youtubedl-android/packages/ffmpeg/usr/lib")
+        check(ffmpeg.isFile) { "FFmpeg launcher is missing." }
+        check(cxx.isFile) { "libc++_shared.so is missing from the app native library directory." }
+        check(File(ffmpegLibDir, "librubberband.so").isFile) { "FFmpeg rubberband plugin was not extracted." }
+        check(File(ffmpegLibDir, "libwebp.so").isFile) { "Patched WebP plugin was not extracted." }
+
+        val process = ProcessBuilder(ffmpeg.absolutePath, "-filters")
+            .redirectErrorStream(true)
+            .apply {
+                environment()["LD_LIBRARY_PATH"] =
+                    ffmpegLibDir.absolutePath + ":" + nativeDir.absolutePath
+            }
+            .start()
+        val output = StringBuilder()
+        val reader = Thread {
+            process.inputStream.bufferedReader().useLines { lines ->
+                lines.forEach { line ->
+                    if (output.length < 2_000_000) output.append(line).append('\n')
+                }
+            }
+        }
+        reader.start()
+        if (!process.waitFor(20, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            reader.join(1_000)
+            error("FFmpeg native smoke test timed out.")
+        }
+        reader.join(5_000)
+        val text = output.toString()
+        check(process.exitValue() == 0) {
+            "FFmpeg native loader failed (exit ${process.exitValue()}): " + text.takeLast(4_000)
+        }
+        check(text.contains("rubberband", ignoreCase = true)) {
+            "FFmpeg did not expose the rubberband filter. Output: " + text.takeLast(4_000)
+        }
     }
 }

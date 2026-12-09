@@ -1,12 +1,14 @@
 package com.downbound.mobile
 
-/** Automatic prefers native public extraction and falls back on ordinary failures. Explicit modes remain strict. */
+/** Social media defaults to native-only. YouTube uses AUTO for yt-dlp extraction plus eligible native transfers. */
 internal object AVEnginePolicy {
+    val defaultMode=EngineMode.NATIVE
     private val nativeSocial = setOf("Facebook","Instagram","TikTok","X","YouTube")
     fun isNativeSocial(provider:String?) = provider in nativeSocial
-    fun effective(requested:EngineMode,provider:String?):EngineMode = requested
+    fun effective(requested:EngineMode,provider:String?):EngineMode =
+        if(provider=="YouTube" && requested==EngineMode.NATIVE) EngineMode.AUTO else requested
     fun alternate(requested:EngineMode,provider:String?,active:String,message:String):EngineMode? =
-        AVFailure.alternate(requested,active,message)
+        if(provider=="YouTube") null else AVFailure.alternate(requested,active,message)
     /** Transport interruptions are not evidence that a provider parser is broken. */
     fun learnFailure(error:Throwable):Boolean = mayFallback(error) &&
         AVFailure.httpStatus(error)?.let{it !in 500..599}!=false &&

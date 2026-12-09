@@ -90,7 +90,7 @@ internal object GoInstantQueue {
         if(existing!=null)return@synchronized
         val id=-(java.util.UUID.randomUUID().mostSignificantBits and Long.MAX_VALUE).coerceAtLeast(1)
         val provider=classifyLink(url)?.provider ?: "Direct link"
-        val mode=overrideMode ?: AVEnginePolicy.effective(AVPreferences.mode(c),provider)
+        val mode=AVEnginePolicy.effective(overrideMode ?: AVPreferences.mode(c),provider)
         val request=OneTimeWorkRequestBuilder<GoInstantWorker>()
             .setInputData(workDataOf("id" to id))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
@@ -114,7 +114,7 @@ internal object GoInstantQueue {
             !GoRetryPolicy.canRetry(j.optBoolean("instantResolve"),j.optBoolean("quickSingle"),j.optJSONArray("queuedIndices")?.length()?:0))return@synchronized
         val failed=GoRetryPolicy.mode(j.optString("engine"),j.optString("attemptEngine"))
         val mode=when(choice){"same"->failed;"alternate"->GoRetryPolicy.alternate(failed);else->return@synchronized}
-        if(choice=="alternate" && !GoRetryPolicy.canAlternate(j.optString("detail")))return@synchronized
+        if(choice=="alternate" && !GoRetryPolicy.canAlternate(j.optString("detail"),j.optString("provider")))return@synchronized
         val source=j.optString("source")
         val canonical=AVShareHandoff.canonical(source,j.optString("canonicalSource"))
         enqueue(c,canonical.ifBlank{source},mode,key)
@@ -122,17 +122,20 @@ internal object GoInstantQueue {
 }
 
 internal object GoRetryPolicy {
-    fun mode(engine:String,attempt:String=""):EngineMode =
-        if(attempt.equals("yt-dlp",true) || engine.startsWith("yt-dlp",true) || engine=="YTDLP") EngineMode.YTDLP else EngineMode.NATIVE
+    fun mode(engine:String,attempt:String=""):EngineMode = when {
+        attempt.equals("yt-dlp",true) || engine.startsWith("yt-dlp",true) || engine=="YTDLP" -> EngineMode.YTDLP
+        engine=="AUTO" -> EngineMode.AUTO
+        else -> EngineMode.NATIVE
+    }
     fun alternate(mode:EngineMode)=if(mode==EngineMode.YTDLP) EngineMode.NATIVE else EngineMode.YTDLP
     fun canRetry(resolve:Boolean,single:Boolean,queued:Int)=(resolve && queued==0) || single
-    fun canAlternate(reason:String)=reason !in setOf(
+    fun canAlternate(reason:String,provider:String?=null)=provider!="YouTube" && reason !in setOf(
         "This source requires access that Downbound does not have.",
         "The platform is limiting requests. Try later.",
         "The source could not be found.",
         "The source refused the media request."
     )
-    fun label(mode:EngineMode)=if(mode==EngineMode.YTDLP)"yt-dlp" else "AV Engine"
+    fun label(mode:EngineMode)=when(mode){EngineMode.AUTO->"Automatic";EngineMode.NATIVE->"AV Engine";EngineMode.YTDLP->"yt-dlp"}
 }
 
 /** Private receiver; immutable intents carry only a stored job ID, not arbitrary links. */
@@ -175,7 +178,7 @@ internal object GoInstantNotice {
         if(!failed)b.setProgress(0,0,true).addAction(0,trText(c,"Cancel"),WorkManager.getInstance(c).createCancelPendingIntent(work))
         else if(job!=null && GoRetryPolicy.canRetry(job.optBoolean("instantResolve"),job.optBoolean("quickSingle"),job.optJSONArray("queuedIndices")?.length()?:0)) {
             b.addAction(0,trText(c,"Retry"),retryIntent(c,key,work,"same"))
-            if(GoRetryPolicy.canAlternate(job.optString("detail"))) {
+            if(GoRetryPolicy.canAlternate(job.optString("detail"),provider)) {
                 b.addAction(0,trText(c,if(mode==EngineMode.YTDLP)"Try AV Engine" else "Try yt-dlp"),retryIntent(c,key,work,"alternate"))
             }
         }

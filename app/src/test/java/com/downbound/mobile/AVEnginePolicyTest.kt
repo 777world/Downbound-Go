@@ -4,6 +4,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AVEnginePolicyTest {
+    @Test fun defaultUsesNativeForSocialAndHybridForYouTube() {
+        assertEquals(EngineMode.NATIVE,AVEnginePolicy.defaultMode)
+        assertEquals(EngineMode.NATIVE,AVEnginePolicy.effective(AVEnginePolicy.defaultMode,"Instagram"))
+        assertEquals(EngineMode.AUTO,AVEnginePolicy.effective(AVEnginePolicy.defaultMode,"YouTube"))
+    }
     @Test fun automaticSocialFallsBackButExplicitChoiceRemainsStrict() {
         for(provider in listOf("Facebook","Instagram","TikTok","X")) {
             assertEquals(EngineMode.AUTO,AVEnginePolicy.effective(EngineMode.AUTO,provider))
@@ -36,7 +41,9 @@ class AVEnginePolicyTest {
     }
     @Test fun explicitEngineChoiceIsPreserved() {
         assertEquals(EngineMode.YTDLP,AVEnginePolicy.effective(EngineMode.YTDLP,"Facebook"))
-        assertEquals(EngineMode.NATIVE,AVEnginePolicy.effective(EngineMode.NATIVE,"YouTube"))
+        assertEquals(EngineMode.AUTO,AVEnginePolicy.effective(EngineMode.NATIVE,"YouTube"))
+        assertNull(AVEnginePolicy.alternate(EngineMode.AUTO,"YouTube","yt-dlp","No downloadable media was found."))
+        assertNull(AVEnginePolicy.alternate(EngineMode.YTDLP,"YouTube","yt-dlp","No downloadable media was found."))
     }
     @Test fun otherProvidersKeepCompatibility() {
         for(provider in listOf("YouTube","Reddit","Direct link")) assertEquals(EngineMode.AUTO,AVEnginePolicy.effective(EngineMode.AUTO,provider))

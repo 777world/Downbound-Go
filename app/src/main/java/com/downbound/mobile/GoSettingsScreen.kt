@@ -151,8 +151,8 @@ fun SettingsSheet(current:ThemeMode,onClose:()->Unit,onSelect:(ThemeMode)->Unit,
                             SettingToggle("Auto-paste links","Fill an empty link field when you open Home.",autoPaste){autoPaste=it;AVGoSettings.setAutoPaste(context,it)}
                             SettingsDivider()
                             Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                                Text(tr("Go \u00b7 Quick download"),style=MaterialTheme.typography.titleMedium)
-                                Text(tr("Use Go \u00b7 Quick download in the Android share menu to save all available media without opening a panel."),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("QuickBound",style=MaterialTheme.typography.titleMedium)
+                                Text(tr("Use QuickBound in the Android share menu to save all available media without opening a panel."),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         SettingsGroup("Download location") {
@@ -193,6 +193,9 @@ fun SettingsSheet(current:ThemeMode,onClose:()->Unit,onSelect:(ThemeMode)->Unit,
                             SettingsDivider()
                             SettingToggle("Save thumbnail","Preselect saving the original image with media.",saveThumbnail){saveThumbnail=it;AVGoSettings.setSaveThumbnail(context,it)}
                         }
+                        SettingsGroup("Torrent bandwidth") {
+                            GoTorrentSettings()
+                        }
                         SettingsGroup("Transfer performance") {
                             var rateMenu by remember{mutableStateOf(false)}
                             Box {
@@ -227,8 +230,8 @@ fun SettingsSheet(current:ThemeMode,onClose:()->Unit,onSelect:(ThemeMode)->Unit,
                             Column(Modifier.selectableGroup()) {
                                 EngineMode.values().forEachIndexed { i,mode ->
                                     if(i>0) SettingsDivider()
-                                    val title=when(mode){EngineMode.AUTO->"Automatic (recommended)";EngineMode.NATIVE->"AV Engine only";EngineMode.YTDLP->"yt-dlp"}
-                                    val description=when(mode){EngineMode.AUTO->"Native discovery where supported; yt-dlp and eligible AV transfers otherwise.";EngineMode.NATIVE->"Use our native engine without fallback.";EngineMode.YTDLP->"Explicitly use the external extractor."}
+                                    val title=when(mode){EngineMode.AUTO->"Automatic";EngineMode.NATIVE->"AV Engine only";EngineMode.YTDLP->"yt-dlp"}
+                                    val description=when(mode){EngineMode.AUTO->"Automatic tries AV Engine first for social media. YouTube uses yt-dlp.";EngineMode.NATIVE->"AV Engine for social media. No automatic fallback.";EngineMode.YTDLP->"Use yt-dlp for extraction."}
                                     Row(Modifier.fillMaxWidth().selectable(engine==mode,role=Role.RadioButton,onClick={engine=mode;AVPreferences.setMode(context,mode)}).padding(horizontal=14.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){Text(tr(title),style=MaterialTheme.typography.titleMedium);Text(tr(description),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
                                         RadioButton(selected=engine==mode,onClick=null)

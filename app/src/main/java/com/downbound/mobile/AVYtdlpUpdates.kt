@@ -67,7 +67,7 @@ internal object AVYtdlpUpdates {
         repeat(5) {
             require(current.protocol=="https" && current.userInfo==null && current.port in listOf(-1,443) &&
                 current.host in setOf("api.github.com","github.com","release-assets.githubusercontent.com","objects.githubusercontent.com")) { "Unexpected update host" }
-            val conn=(current.openConnection() as HttpURLConnection).apply {
+            val conn=AVNetworkPolicy.openConnection(current.toString()).apply {
                 connectTimeout=minOf(8000,remaining());readTimeout=minOf(12000,remaining());instanceFollowRedirects=false
                 setRequestProperty("User-Agent","Downbound-Go-Updater")
                 setRequestProperty("Accept","application/vnd.github+json")

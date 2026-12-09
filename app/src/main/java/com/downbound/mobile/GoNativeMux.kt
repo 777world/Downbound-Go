@@ -12,7 +12,7 @@ import java.nio.ByteBuffer
 internal object GoNativeMux {
     private const val MAX_SAMPLE=16*1024*1024
     fun merge(video:File,audio:File,output:File,quality:Int,durationMs:Long,stopped:()->Boolean):File {
-        check(Build.VERSION.SDK_INT>=28){"Native separate tracks require Android 9 or newer."}
+        if(Build.VERSION.SDK_INT<28) throw IllegalStateException("Native separate tracks require Android 9 or newer.")
         check(video.isFile && audio.isFile && video!=audio && !output.exists()){"Invalid mux input."}
         check(video.length()<=output.parentFile!!.usableSpace-audio.length()){"Not enough free storage."}
         val v=MediaExtractor()

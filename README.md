@@ -9,7 +9,14 @@
 
 <p align="center">Download social media, files and torrents on Android.<br>Built around our own AV Engine.</p>
 
-<p align="center"><strong>Android 7.1+ &middot; Development preview 0.28.6 &middot; GPL-3.0</strong></p>
+<p align="center"><strong>Android 7.1+ &middot; GPL-3.0</strong></p>
+
+<p align="center">
+  <a href="https://github.com/777world/Downbound-Go/releases/download/v0.28.6-preview/Downbound-Go-0.28.6-ARM64.apk"><img src="docs/visuals/buttons/download.svg" alt="Download Android ARM64 preview" width="200" height="42"></a>
+  &nbsp;
+  <a href="https://github.com/777world/Downbound-Go/releases">All releases</a>
+</p>
+<p align="center"><sub>Available build: 0.28.6 preview (debug-signed). Production release pending validation and distribution review.</sub></p>
 
 <p align="center">
   <a href="#social-media-downloads">Social media</a> &middot;
@@ -47,6 +54,8 @@ X is also supported for eligible public media links. Source changes, login requi
 
 Downbound Go combines its own download technology with established open-source components. Users can choose the right engine for their media source without leaving the application.
 
+By default, supported social-media links use the AV Engine without automatic yt-dlp fallback. You can switch engines manually for an individual download. YouTube uses yt-dlp for format discovery and AV Transfer for eligible direct media; Automatic mode remains an explicit opt-in.
+
 | Engine | Role |
 | --- | --- |
 | **AV Engine** | Downbound's first-party engine for supported media extraction, native HTTP transfers, range resume and supported HLS video-on-demand streams. |
@@ -68,14 +77,16 @@ The AV Engine is developed as part of Downbound Go. It is not a rebrand of yt-dl
 - Open torrent files or magnet links and select individual files.
 - Track progress, live download and upload rates, connected seeders, peers and estimated completion time.
 - View tracker estimates when available, separately from connected peer counts.
-- Pause and resume, choose transfer limits and manage seeding preferences.
+- Pause and resume, choose transfer limits, Wi-Fi-only policy and manage seeding preferences.
+- Pause torrents directly from their progress notification.
+- Choose a dedicated torrent destination folder; exported files are hash-verified and existing files are not overwritten.
 - Adaptive peer connection budgets, discovery backoff and in-memory public DHT routing state.
 
 **Android experience**
 - Home, Queue, Torrents and Library workspaces.
-- System sharing and quick-download entry points.
+- Downbound Go opens media options; QuickBound queues supported media directly from the Android share menu.
 - Progress notifications and completion actions.
-- Light and dark themes, localization and a restrained monochrome interface.
+- Light and dark themes, English/French/Arabic language selection and a Recent privacy toggle.
 
 ## Performance
 
@@ -102,7 +113,7 @@ Download only content you are authorized to save. No DRM bypass or affiliation w
 
 ## Development
 
-Requirements: JDK 17, Android SDK 36 and the included Gradle wrapper.
+Requirements: JDK 17, Android SDK 36, NDK 28.2.13676358, Python, CMake, Ninja and the included Gradle wrapper. Rebuild the pinned FFmpeg AAR first using the instructions in [third-party notes](docs/THIRD_PARTY.md).
 
 ```sh
 ./gradlew :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
@@ -110,9 +121,11 @@ Requirements: JDK 17, Android SDK 36 and the included Gradle wrapper.
 
 On Windows, use `gradlew.bat`. The build produces ABI-specific APKs in `app/build/outputs/apk/release/` for ARM64, ARMv7 and x86-64.
 
-The current verified development snapshot passed 196 unit tests and produced three verified APKs, with zero Lint errors. The remaining warnings, unverified providers and device-testing limits are documented in the validation report.
+The v0.28.8 release candidate passed 277 unit tests (zero failures), release lint (zero errors, 93 warnings and 5 hints), release and instrumentation assembly, and all three ABI alignment checks. See [release notes](docs/RELEASE_NOTES-0.28.8.md) for limitations and distribution requirements.
 
-Development APKs are debug-signed. A production-signed public release is not yet published. Keep signing keys, personal data and development credentials outside Git.
+The earlier v0.28.7 source snapshot passed 206 unit tests (zero failures), release lint (zero errors; 81 warnings), release assembly and Android instrumentation on an Android 13 x86-64 emulator. The three ABI-specific release APKs are aligned for 16 KB page-size compatibility. Android 14?16 UIDT behavior, physical-device performance, Wi-Fi transition stress and broader provider compatibility remain unverified; see docs/VALIDATION.md.
+
+Production APKs must be signed with the Downbound Go release certificate. Its private keystore and password are never committed to Git or attached to a public release. GitHub Actions uses the protected `downbound-go-production` environment for signing (see [production signing and release](docs/PRODUCTION_SIGNING.md)); maintain a separate recoverable backup outside source control.
 
 ## Downbound ecosystem
 

@@ -7,6 +7,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -17,6 +18,7 @@
         android:theme="@style/Theme.Downbound"
         android:usesCleartextTraffic="false">
         <service android:name="androidx.work.impl.foreground.SystemForegroundService" android:foregroundServiceType="dataSync" tools:node="merge" />
+        <service android:name=".TorrentTransferJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" android:enabled="@bool/torrent_uidt_enabled" tools:targetApi="34" />
         <provider android:name="androidx.core.content.FileProvider" android:authorities="com.downbound.mobile.files" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/av_file_paths" /></provider>
         <activity
             android:name=".MainActivity"
@@ -50,5 +52,6 @@
         <activity android:name=".GoCompletedActionActivity" android:exported="false" android:theme="@style/Theme.Downbound.Quick" android:excludeFromRecents="true" />
         <receiver android:name=".GoRetryReceiver" android:exported="false" />
         <receiver android:name=".GoCancelReceiver" android:exported="false" />
+        <receiver android:name=".TorrentPauseReceiver" android:exported="false" />
     </application>
 </manifest>

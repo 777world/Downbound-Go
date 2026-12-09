@@ -43,7 +43,7 @@ internal class AVPublicSession {
             if(AVPublicAccess.isLoginDestination(url)) throw AVSourceUnavailable()
             val remaining=(6500-((System.nanoTime()-started)/1000000)).toInt()
             if(remaining<=0)throw java.net.SocketTimeoutException("Public page request timed out.")
-            val c=URL(url).openConnection() as HttpURLConnection
+            val c=AVNetworkPolicy.openConnection(url)
             try {
                 c.instanceFollowRedirects=false;c.connectTimeout=remaining;c.readTimeout=remaining
                 prepare(c,referer)

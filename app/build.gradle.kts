@@ -12,8 +12,8 @@ android {
         applicationId = "com.downbound.mobile"
         minSdk = 25
         targetSdk = 36
-        versionCode = 65
-        versionName = "0.28.6"
+        versionCode = 67
+        versionName = "0.28.8"
         testInstrumentationRunner = "com.downbound.mobile.ExportQaInstrumentation"
     }
 
@@ -34,7 +34,7 @@ android {
     buildFeatures { compose = true }
     buildTypes {
         getByName("release") {
-            signingConfig = signingConfigs.getByName("debug")
+            // Production signing is supplied externally after verifying the release certificate.
             // Cold runtime initialization failed only in the minified release.
             isMinifyEnabled = false
             isShrinkResources = false
@@ -60,12 +60,18 @@ android {
 }
 
 dependencies {
+    implementation(platform("com.fasterxml.jackson:jackson-bom:2.23.0"))
+    constraints {
+        implementation("commons-io:commons-io:2.22.0")
+        implementation("org.apache.commons:commons-compress:1.28.0")
+    }
     implementation(files("libs/jlibtorrent-2.1.3.0.jar"))
     implementation("org.jsoup:jsoup:1.24.1")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("androidx.work:work-runtime-ktx:2.10.1")
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
-    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
+    implementation(files("libs/ffmpeg-0.18.1-16k.aar"))
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.core:core-ktx:1.16.0")
