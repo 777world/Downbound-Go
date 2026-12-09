@@ -3,7 +3,6 @@ package com.downbound.mobile
 import android.content.Context
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
-import com.yausername.ffmpeg.FFmpeg
 import org.json.JSONObject
 import java.net.URI
 
@@ -115,7 +114,7 @@ object AVEngine {
     }
     @Synchronized
     private fun initializeFFmpeg(context:Context) {
-        if(!ffmpegReady){FFmpeg.init(context.applicationContext);ffmpegReady=true}
+        if(!ffmpegReady){GoFFmpeg.requireReady(context.applicationContext);ffmpegReady=true}
     }
 
     fun warm(context:Context) {

@@ -116,7 +116,7 @@ def check_inner_archive(
     )
 
 
-def check_apk(apk: Path, zipalign: Path, readelf: Path) -> None:
+def check_apk(apk: Path, zipalign: Path, readelf: Path, source_ffmpeg_dir: Path | None = None) -> None:
     subprocess.run(
         [str(zipalign), "-c", "-P", "16", "4", str(apk)],
         check=True,
@@ -139,6 +139,21 @@ def check_apk(apk: Path, zipalign: Path, readelf: Path) -> None:
                 Path(name).name for name in abi_libs
             }:
                 raise RuntimeError(f"{apk.name}/{abi}: libc++_shared.so is missing")
+            native_names = {Path(name).name for name in abi_libs}
+            if not {"libffmpeg.so", "libffprobe.so", "libpython.zip.so"} <= native_names:
+                raise RuntimeError(f"{abi}: required runtime files missing")
+            if source_ffmpeg_dir is not None:
+                if "libffmpeg.zip.so" in native_names:
+                    raise RuntimeError(f"{abi}: obsolete FFmpeg archive still packaged")
+                for name in ("libffmpeg.so", "libffprobe.so"):
+                    binary = archive.read(f"lib/{abi}/{name}")
+                    if binary != (source_ffmpeg_dir / abi / name).read_bytes():
+                        raise RuntimeError(f"{abi}: source-built {name} mismatch")
+                    if not elf_load_alignments(binary):
+                        raise RuntimeError(f"{abi}: invalid executable")
+                print(f"PASS {abi}: exact source-built executable pair; no legacy FFmpeg archive")
+            elif "libffmpeg.zip.so" not in native_names:
+                raise RuntimeError(f"{abi}: legacy FFmpeg archive missing; use explicit source-built verification")
             for name in abi_libs:
                 binary = archive.read(name)
                 if Path(name).name in {"libffmpeg.zip.so", "libpython.zip.so"}:
@@ -164,6 +179,7 @@ def main() -> None:
     parser.add_argument("--apk-dir", type=Path, default=Path("app/build/outputs/apk/release"))
     parser.add_argument("--ndk", type=Path, required=True)
     parser.add_argument("--build-tools", type=Path, required=True)
+    parser.add_argument("--source-ffmpeg-dir", type=Path)
     args = parser.parse_args()
 
     readelf = llvm_readelf(args.ndk.resolve())
@@ -175,7 +191,7 @@ def main() -> None:
     if not apks:
         raise RuntimeError(f"No release APKs found under {args.apk_dir}")
     for apk in apks:
-        check_apk(apk, zipalign, readelf)
+        check_apk(apk, zipalign, readelf, args.source_ffmpeg_dir)
     print(f"PASS: verified {len(apks)} release APK(s)")
 
 

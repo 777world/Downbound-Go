@@ -10,6 +10,10 @@ src="${FFMPEG_SOURCE:?Set FFMPEG_SOURCE to a clean checkout of the pinned revisi
 out="${1:?Specify a new output directory}"
 test "$(git -C "$src" rev-parse HEAD)" = "$rev"
 test -z "$(git -C "$src" status --porcelain)"
+test "$(cat "$src/RELEASE")" = "7.1.6"
+# version.sh accepts this variable. Match the pinned release's own RELEASE
+# file rather than the abbreviated hash from a shallow clone.
+export revision="$(cat "$src/RELEASE")"
 grep -Eq '^Pkg.Revision *= *28\.2\.13676358$' "$ndk/source.properties"
 test ! -e "$out"
 mkdir -p "$out"
@@ -53,6 +57,8 @@ git -C "$src" archive --format=tar.gz --prefix=ffmpeg-7.1.6/ "$rev" > "$out/ffmp
 cp "$src/COPYING.GPLv3" "$out/records/"
 cp "$root/scripts/build_ffmpeg_from_source.sh" "$out/records/"
 printf '%s\n' "$rev" > "$out/records/source-revision.txt"
+printf '%s\n' "$revision" > "$out/records/reported-version.txt"
+grep -F '#define FFMPEG_VERSION "7.1.6"' libavutil/ffversion.h
 python3 - "$out/bin" <<'PY'
 import pathlib,struct,sys
 for p in pathlib.Path(sys.argv[1]).glob("*.so"):

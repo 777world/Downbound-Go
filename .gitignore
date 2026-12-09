@@ -62,3 +62,5 @@ id_ed25519.*
 Thumbs.db
 docs/audit/
 .coordination/
+
+/app/libs/source-ffmpeg/
