@@ -96,7 +96,7 @@ internal object GoInstantQueue {
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .addTag("go_instant").build()
-        val title=trText(c,"Go \u00b7 Quick download")
+        val title=c.getString(R.string.go_instant_share)
         store.put(id,JSONObject().put("title",title).put("mediaTitle",title).put("source",url).put("url",url)
             .put("provider",provider).put("engine",mode.name).put("instantResolve",true).put("retrySingle",retryKey!=null && store.read(retryKey)?.let { it.optBoolean("quickSingle") || it.optBoolean("retrySingle") }==true)
             .put("status",DownloadManager.STATUS_PENDING).put("total",-1).put("bytes",0)
@@ -162,13 +162,13 @@ internal object GoInstantNotice {
     }
     fun build(c:Context,key:Long,work:java.util.UUID,provider:String,detail:String,failed:Boolean,engine:String=""):android.app.Notification {
         val nm=c.getSystemService(NotificationManager::class.java)
-        if(Build.VERSION.SDK_INT>=26)nm.createNotificationChannel(NotificationChannel(CHANNEL,trText(c,"Go \u00b7 Quick download"),NotificationManager.IMPORTANCE_LOW))
+        if(Build.VERSION.SDK_INT>=26)nm.createNotificationChannel(NotificationChannel(CHANNEL,c.getString(R.string.go_instant_share),NotificationManager.IMPORTANCE_LOW))
         val open=PendingIntent.getActivity(c,0,Intent(c,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val job=if(failed) AVStore(c).read(key) else null
         val mode=GoRetryPolicy.mode(engine,job?.optString("attemptEngine").orEmpty())
         val subtitle=provider+" \u00b7 "+GoRetryPolicy.label(mode)
         val b=NotificationCompat.Builder(c,CHANNEL).setSmallIcon(R.drawable.ic_av_notification)
-            .setContentTitle(trText(c,if(failed)"Quick download failed" else "Go \u00b7 Quick download"))
+            .setContentTitle(if(failed) trText(c,"Quick download failed") else c.getString(R.string.go_instant_share))
             .setContentText(detail).setSubText(subtitle).setStyle(NotificationCompat.BigTextStyle().bigText(detail))
             .setContentIntent(open).setOnlyAlertOnce(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setOngoing(!failed).setAutoCancel(failed).setCategory(if(failed) NotificationCompat.CATEGORY_ERROR else NotificationCompat.CATEGORY_PROGRESS)

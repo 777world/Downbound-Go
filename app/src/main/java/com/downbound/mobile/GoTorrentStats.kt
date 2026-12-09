@@ -7,11 +7,13 @@ import java.util.Locale
 data class GoTorrentStats(
     val phase:String,val downBps:Long,val upBps:Long,val peers:Int,val seeds:Int,
     val knownPeers:Int,val knownSeeds:Int,val candidates:Int,
-    val swarmSeeds:Int?,val swarmLeechers:Int?,val eta:Long?
+    val swarmSeeds:Int?,val swarmLeechers:Int?,val eta:Long?,
+    val dhtNodes:Long?=null,val incoming:Boolean?=null,val receivedBytes:Long?=null
 ) {
     fun encode()=JSONObject().put("phase",phase).put("downBps",downBps).put("upBps",upBps)
         .put("peers",peers).put("seeds",seeds).put("knownPeers",knownPeers).put("knownSeeds",knownSeeds)
         .put("candidates",candidates).put("swarmSeeds",swarmSeeds).put("swarmLeechers",swarmLeechers).put("eta",eta)
+        .put("dhtNodes",dhtNodes).put("incoming",incoming).put("receivedBytes",receivedBytes)
     companion object {
         fun decode(j:JSONObject?):GoTorrentStats?=j?.let {
             runCatching {
@@ -20,7 +22,9 @@ data class GoTorrentStats(
                     it.getInt("seeds").coerceAtLeast(0),it.optInt("knownPeers",0).coerceAtLeast(0),
                     it.optInt("knownSeeds",0).coerceAtLeast(0),it.optInt("candidates",0).coerceAtLeast(0),
                     it.optInt("swarmSeeds",-1).takeIf{n->n>=0},it.optInt("swarmLeechers",-1).takeIf{n->n>=0},
-                    it.optLong("eta",-1).takeIf{n->n>=0})
+                    it.optLong("eta",-1).takeIf{n->n>=0},it.optLong("dhtNodes",-1).takeIf{n->n>=0},
+                    if(it.has("incoming") && !it.isNull("incoming"))it.getBoolean("incoming") else null,
+                    it.optLong("receivedBytes",-1).takeIf{n->n>=0})
             }.getOrNull()
         }
         fun rate(bytes:Long):String=when {

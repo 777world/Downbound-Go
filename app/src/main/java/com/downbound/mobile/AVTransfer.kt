@@ -118,10 +118,13 @@ class DownloadRepository(context: Context) {
     companion object { private val enqueueLock=Any() }
     fun enqueue(media: AVMedia, analysis: AVAnalysis? = null, quickSingle:Boolean=false, quickShare:Boolean=false): Long = synchronized(enqueueLock) {
         require(AVEngine.valid(media.url)) { "Invalid HTTPS link." }
+        require(media.audioUrl==null || !media.extractor && media.kind=="Video" &&
+            media.format=="mp4" && media.sessionId!=null && AVEngine.valid(media.audioUrl) &&
+            media.url!=media.audioUrl){"Invalid separate media tracks."}
         val destination=AVGoSettings.downloadTree(ctx)
         val rateLimit=AVGoSettings.rateLimit(ctx)
         val existing=store.list().firstOrNull { (_,j) -> j.optString("url")==media.url &&
-            j.optString("format")==media.format.orEmpty() && j.optString("downloadTree")==destination && j.optInt("rateLimitKib")==rateLimit &&
+            j.optString("audioUrl")==media.audioUrl.orEmpty() && j.optString("format")==media.format.orEmpty() && j.optString("downloadTree")==destination && j.optInt("rateLimitKib")==rateLimit &&
             j.optString("engine")== (analysis?.engine ?: "AV Engine") &&
             j.optBoolean("extractor")==media.extractor && j.optBoolean("preferNativeTransfer")==media.preferNativeTransfer && j.optBoolean("audioOnly")==media.audioOnly &&
             j.optInt("quality")==media.quality && j.optInt("status") in listOf(WAITING,RUNNING,PAUSED) }
@@ -141,7 +144,7 @@ class DownloadRepository(context: Context) {
             .put("date",analysis?.date ?: "").put("tags",org.json.JSONArray(analysis?.tags ?: emptyList<String>()))
             .put("created",System.currentTimeMillis()).put("mediaTitle",media.title)
             .put("sessionId",media.sessionId.orEmpty()).put("referrer",media.referrer.orEmpty()).put("resolvedUrl",media.resolvedUrl.orEmpty()).put("kind",media.kind).put("extractor",media.extractor).put("format",media.format ?: "")
-            .put("audioOnly",media.audioOnly).put("quality",media.quality).put("durationMs",media.durationMs)
+            .put("audioOnly",media.audioOnly).put("quality",media.quality).put("durationMs",media.durationMs).put("audioUrl",media.audioUrl.orEmpty())
             .put("preferNativeTransfer",media.preferNativeTransfer).put("downloadTree",destination).put("rateLimitKib",rateLimit)
             .put("singleNativeVideo",analysis?.items?.size==1 && analysis.engine=="AV Engine" && media.kind=="Video" && !media.extractor)
             .put("work",work.id.toString()).put("status",WAITING).put("bytes",0L).put("total",-1L))
@@ -305,21 +308,46 @@ class AVWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
                     val identity=AVSessionRecovery.identity(original,job.optString("canonicalSource"))
                         ?:error("Public media session expired. Reopen the post to resolve it again.")
                     check(job.optBoolean("singleNativeVideo") && job.optString("kind")=="Video" && !job.optBoolean("extractor")){"Public media session expired. Reopen the post to resolve it again."}
+                    if(identity.startsWith("facebook-group:") || identity.startsWith("tiktok:"))
+                        check(job.optLong("durationMs")>0){"Public media session expired. Reopen the post to resolve it again."}
                     val refreshed=AVEngine.inspect(applicationContext,original,EngineMode.NATIVE,forceRefresh=true)
                     val item=refreshed.items.singleOrNull()
                     check(AVSessionRecovery.identity(original,refreshed.canonicalSource)==identity &&
                         item!=null && item.kind=="Video" && !item.extractor &&
                         GoMediaIntegrity.durationMatches(job.optLong("durationMs"),item.durationMs)){"Public media session expired. Reopen the post to resolve it again."}
+                    if(identity.startsWith("youtube:"))check(AVSessionRecovery.youtubeCompatible(
+                        job.optInt("quality"),job.optLong("durationMs"),job.optString("format"),
+                        job.optString("audioUrl").isNotBlank(),job.optBoolean("audioOnly"),item
+                    )){"Public media session expired. Reopen the post to resolve it again."}
                     session=item.sessionId?.let(AVPublicSession::find)
                     check(session!=null){"Public media session expired. Reopen the post to resolve it again."}
                     job.put("url",item.url).put("sessionId",item.sessionId).put("referrer",item.referrer.orEmpty())
                         .put("format",item.format.orEmpty()).put("canonicalSource",refreshed.canonicalSource)
+                        .put("audioUrl",item.audioUrl.orEmpty())
                     check(store.mutateActive(jobId,id.toString()){job}){"Transfer cancelled."}
                 }
             }
             if(job.optString("format")=="page-image")session=AVPublicSession.create()
             val referrer=job.optString("referrer").takeIf { it.isNotBlank() }
-            val files = if(job.optString("format")=="hls-ts") {
+            val audioUrl=job.optString("audioUrl")
+            val separate=audioUrl.isNotBlank()
+            val files = if(separate) {
+                check(session!=null && !job.optBoolean("extractor") && job.optString("provider")=="YouTube"){"Public media session expired. Reopen the post to resolve it again."}
+                check(AVYouTubeProvider.validStreamUrl(job.getString("url")) &&
+                    AVYouTubeProvider.validStreamUrl(audioUrl) && job.getString("url")!=audioUrl){"Invalid separate media tracks."}
+                val base=File(stage,"native-pair")
+                if(job.optBoolean("audioOnly")) {
+                    listOf(fetch(audioUrl,File(base,"audio"),progress,"audio/mp4",false,session,referrer,true))
+                } else {
+                    val video=fetch(job.getString("url"),File(base,"video"),{b,_->progress(b,-1)},"video/mp4",false,session,referrer,true)
+                    val sound=fetch(audioUrl,File(base,"audio"),{b,t->progress(video.length()+b,if(t>0)video.length()+t else -1)},"audio/mp4",false,session,referrer,true)
+                    val output=File(base,safeName(job.optString("mediaTitle")).take(160)+".mp4")
+                    if(output.exists())check(output.delete()){"Could not reset mux staging."}
+                    val merged=GoNativeMux.merge(video,sound,output,job.optInt("quality"),job.optLong("durationMs")){!active()}
+                    android.util.Log.i("AVTransfer","Native separate-track mux complete")
+                    listOf(merged)
+                }
+            } else if(job.optString("format")=="hls-ts") {
                 listOf(AVHls.download(job.getString("url"),stage,session?:AVPublicSession.create(),referrer,
                     AVPreferences.connections(applicationContext),{!active()},progress,rateLimit))
             } else if (job.optBoolean("extractor")) {
@@ -352,13 +380,13 @@ class AVWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
                     check(active()){ "Transfer cancelled." }
                     AVEngine.download(applicationContext,job.getString("url"),job.optString("format"),stage,processId,progress,job.optBoolean("audioOnly"),job.optInt("quality"),rateLimit)
                 }
-            } else listOf(fetch(job.getString("url"),stage,progress,when(job.optString("kind")) {"Video"->if(job.optString("format")=="webm") "video/webm" else "video/mp4";"Image","Thumbnail"->"image/*";else->null},session=session,referrer=referrer))
+            } else listOf(fetch(job.getString("url"),stage,progress,when(job.optString("kind")) {"Video"->if(job.optString("format")=="webm") "video/webm" else "video/mp4";"Image","Thumbnail"->"image/*";else->null},session=session,referrer=referrer,sameOrigin=job.optString("provider")=="YouTube"))
             phase="validate"
             android.util.Log.i("AVEngine","Transfer payload files="+files.size+" bytes="+files.sumOf{it.length()})
             check(files.size == 1) { "Expected one media file; source returned " + files.size + "." }
             check(active()) { "Transfer cancelled." }
             val downloaded = files.single()
-            val file=if(job.optBoolean("audioOnly") && !job.optBoolean("extractor")) GoAudio.extract(downloaded){!active()} else downloaded
+            val file=if(job.optBoolean("audioOnly") && !job.optBoolean("extractor") && !separate) GoAudio.extract(downloaded){!active()} else downloaded
             if(job.optString("kind")=="Subtitle") {
                 check(file.extension.equals("vtt",true) && file.inputStream().bufferedReader().use { it.readLine()?.trimStart('\uFEFF')?.startsWith("WEBVTT")==true }){"Invalid subtitle file."}
             }
@@ -477,7 +505,7 @@ class AVWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
         GoCompletionNotice.post(applicationContext,jobId,job,fileName,size,mime)
     }
 
-    private fun fetch(input: String, stage: File, progress: (Long,Long)->Unit, expectedMime:String?=null, segmented:Boolean=true, session:AVPublicSession?=null,referrer:String?=null): File {
+    private fun fetch(input: String, stage: File, progress: (Long,Long)->Unit, expectedMime:String?=null, segmented:Boolean=true, session:AVPublicSession?=null,referrer:String?=null,sameOrigin:Boolean=false): File {
         check(stage.mkdirs() || stage.isDirectory) { "Could not prepare transfer staging." }
         var saved=GoHttpResume.read(stage,expectedMime)
         var offset=saved?.first?.length()?:0L
@@ -507,8 +535,10 @@ class AVWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
                 session?.receive(next)
                 if(code in 300..399) {
                     val location=next.getHeaderField("Location")?:throw IOException("Redirect without location")
-                    url=URL(URL(url),location).toString()
-                    next.disconnect()
+                    val redirected=try {
+                        if(sameOrigin) AVMediaRedirect.next(url,location) else URL(URL(url),location).toString()
+                    } finally {next.disconnect()}
+                    url=redirected
                     conn=null
                     if(!AVEngine.valid(url))throw AVUnsafeUrl()
                     redirects++
@@ -593,6 +623,7 @@ class AVWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
             if(!name.contains('.'))MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)?.let{name+="."+it}
             if(expectedMime=="video/mp4" && !name.endsWith(".mp4",true))name+=".mp4"
             if(expectedMime=="video/webm" && !name.endsWith(".webm",true))name+=".webm"
+            if(expectedMime=="audio/mp4" && !name.endsWith(".m4a",true))name+=".m4a"
             if(expectedMime=="image/*") {
                 val ext=MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
                 if(!ext.isNullOrBlank() && !name.endsWith(".$ext",true))name=safeName(name.substringBeforeLast('.',name))+"."+ext
@@ -633,7 +664,7 @@ class AVWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
                     GoHttpResume.discard(stage)
                     if(!active() || !AVEnginePolicy.mayFallback(e)) throw e
                     android.util.Log.i("AVTransfer","Range transfer failed; restarting a single stream")
-                    return fetch(input,stage,progress,expectedMime,false,session,referrer)
+                    return fetch(input,stage,progress,expectedMime,false,session,referrer,sameOrigin)
                 }
             }
             val part=File(stage,GoHttpResume.PART_NAME)

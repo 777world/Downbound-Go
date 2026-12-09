@@ -131,6 +131,50 @@ object DownboundIcons {
         ImageVector.Builder(name,24.dp,24.dp,24f,24f).apply {
             path(fill=null,stroke=SolidColor(Color.Black),strokeLineWidth=1.8f,strokeLineCap=StrokeCap.Round,strokeLineJoin=StrokeJoin.Round,pathBuilder=draw)
         }.build()
+    val Translate=strokeIcon("Language") {
+        moveTo(3f,5.5f);horizontalLineTo(13f)
+        moveTo(8f,2.5f);verticalLineTo(5.5f)
+        moveTo(11f,5.5f);curveTo(10.4f,10f,7.8f,13.3f,3f,15.5f)
+        moveTo(5.2f,8f);curveTo(6.1f,10.7f,8f,12.7f,10.5f,14f)
+        moveTo(12f,21f);lineTo(16.5f,10f);lineTo(21f,21f)
+        moveTo(13.8f,17f);horizontalLineTo(19.2f)
+    }
+    val Eye=strokeIcon("Show recent") {
+        moveTo(2.5f,12f);curveTo(5f,7.5f,8f,5.8f,12f,5.8f)
+        curveTo(16f,5.8f,19f,7.5f,21.5f,12f)
+        curveTo(19f,16.5f,16f,18.2f,12f,18.2f)
+        curveTo(8f,18.2f,5f,16.5f,2.5f,12f);close()
+        moveTo(12f,9f);curveTo(13.66f,9f,15f,10.34f,15f,12f)
+        curveTo(15f,13.66f,13.66f,15f,12f,15f)
+        curveTo(10.34f,15f,9f,13.66f,9f,12f)
+        curveTo(9f,10.34f,10.34f,9f,12f,9f);close()
+    }
+    val EyeOff=strokeIcon("Hide recent") {
+        moveTo(3f,3f);lineTo(21f,21f)
+        moveTo(9.7f,6.1f);curveTo(14.7f,4.8f,18.7f,7.2f,21.5f,12f)
+        curveTo(20.6f,13.5f,19.7f,14.6f,18.6f,15.5f)
+        moveTo(6.1f,7.8f);curveTo(4.8f,8.8f,3.6f,10.1f,2.5f,12f)
+        curveTo(5.4f,17f,9.9f,19.5f,14.8f,17.8f)
+        moveTo(9f,11.6f);curveTo(8.8f,13.6f,10.4f,15.2f,12.4f,15f)
+    }
+    val Sun=strokeIcon("Light") {
+        moveTo(12f,7.5f);curveTo(14.49f,7.5f,16.5f,9.51f,16.5f,12f)
+        curveTo(16.5f,14.49f,14.49f,16.5f,12f,16.5f)
+        curveTo(9.51f,16.5f,7.5f,14.49f,7.5f,12f)
+        curveTo(7.5f,9.51f,9.51f,7.5f,12f,7.5f);close()
+        moveTo(12f,2.5f);verticalLineTo(4.5f);moveTo(12f,19.5f);verticalLineTo(21.5f)
+        moveTo(2.5f,12f);horizontalLineTo(4.5f);moveTo(19.5f,12f);horizontalLineTo(21.5f)
+        moveTo(5.3f,5.3f);lineTo(6.7f,6.7f);moveTo(17.3f,17.3f);lineTo(18.7f,18.7f)
+        moveTo(5.3f,18.7f);lineTo(6.7f,17.3f);moveTo(17.3f,6.7f);lineTo(18.7f,5.3f)
+    }
+    val Moon=strokeIcon("Dark") {
+        moveTo(20.8f,14f)
+        curveTo(17.4f,15.1f,13.6f,14.2f,11.4f,11.8f)
+        curveTo(9.2f,9.4f,8.8f,6.1f,10.1f,3.2f)
+        curveTo(5.9f,4.1f,3f,7.7f,3f,12.1f)
+        curveTo(3f,17f,7f,21f,12f,21f)
+        curveTo(16.2f,21f,19.7f,18.1f,20.8f,14f);close()
+    }
     val Home=strokeIcon("Home") { moveTo(3f,10f);lineTo(12f,3f);lineTo(21f,10f);lineTo(21f,20f);lineTo(15f,20f);lineTo(15f,13f);lineTo(9f,13f);lineTo(9f,20f);lineTo(3f,20f);close() }
     val Chevron=strokeIcon("Chevron") {moveTo(9f,6f);lineTo(15f,12f);lineTo(9f,18f)}
     val ArrowRight=strokeIcon("Arrow right") {moveTo(4f,12f);horizontalLineTo(20f);moveTo(14f,6f);lineTo(20f,12f);lineTo(14f,18f)}

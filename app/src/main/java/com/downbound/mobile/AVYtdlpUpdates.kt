@@ -15,8 +15,8 @@ import kotlin.concurrent.read
 
 /** Official stable or explicitly selected nightly releases. Verify release digest before execution. */
 internal object AVYtdlpUpdates {
-    const val BUNDLED="2026.11.23"
-    private const val BUNDLE_HASH="e8665ed64d6b9172773e812f891fb707a0cb1ee8d9ef4fc1acb00cabee4c5256"
+    const val BUNDLED="2026.12.06"
+    internal const val BUNDLE_HASH="72dc239eb5d7706361f166198753981d5353ef2d44672d0a5034a57ce595b26d"
     private val lock=ReentrantReadWriteLock(true)
     private val versionPattern=Regex("""\d{4}\.\d{2}\.\d{2}""")
     private val nightlyPattern=Regex("""\d{4}\.\d{2}\.\d{2}\.\d{6}""")
@@ -144,6 +144,26 @@ internal object AVYtdlpUpdates {
         } catch(e:Exception) {
             android.util.Log.w("AVYtdlpUpdates","Update failed at "+step+" ("+e.javaClass.simpleName+")")
             save("Update failed: "+step+". Installed engine retained if recovery succeeded.")
+        }
+    }
+    private val repairGate=Any()
+    fun onExtractionFailure(c:Context,error:Throwable):Unit = synchronized(repairGate) {
+        if(!AVGoSettings.autoUpdate(c) || !AVEnginePolicy.mayFallback(error))return
+        val diagnostic=AVFailure.diagnostic(error)
+        if(diagnostic !in setOf("youtube-js","JSONException","format-unavailable") &&
+            !error.message.orEmpty().startsWith("No downloadable media was found"))return
+        val p=prefs(c);val now=System.currentTimeMillis()
+        val last=maxOf(p.getLong("last_check",0),p.getLong("last_repair_request",0))
+        if(last>0 && now-last in 0 until TimeUnit.MINUTES.toMillis(30))return
+        if(!p.edit().putLong("last_repair_request",now).commit()){
+            android.util.Log.w("AVYtdlpUpdates","Could not persist repair cooldown");return
+        }
+        val network=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+        try {
+            WorkManager.getInstance(c).enqueueUniqueWork("ytdlp-foreground",ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequestBuilder<AVYtdlpUpdateWorker>().setConstraints(network).build())
+        } catch(e:Exception) {
+            android.util.Log.w("AVYtdlpUpdates","Repair check scheduling failed: "+e.javaClass.simpleName)
         }
     }
     fun schedule(c:Context) {

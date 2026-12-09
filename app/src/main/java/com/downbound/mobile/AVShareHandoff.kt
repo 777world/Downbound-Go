@@ -10,7 +10,12 @@ internal object AVShareHandoff {
             "Instagram" -> if(AVInstagramLink.isAlias(source) && AVInstagramLink.id(resolved)!=null ||
                 AVInstagramLink.samePost(source,resolved)) AVInstagramLink.normalize(resolved) else ""
             "Facebook" -> if(AVPublicAccess.facebookAlias(source) && AVFacebookProvider.id(resolved)!=null ||
-                AVFacebookProvider.id(source)?.let{it==AVFacebookProvider.id(resolved)}==true) resolved else ""
+                AVFacebookProvider.id(source)?.let{it==AVFacebookProvider.id(resolved)}==true ||
+                AVPostIdentity.facebookGroupPost(source)?.let{it==AVPostIdentity.facebookGroupPost(resolved)}==true) resolved else ""
+            "TikTok" -> if(AVPostIdentity.tiktokId(resolved)!=null &&
+                (AVPostIdentity.isTikTokAlias(source) || AVPostIdentity.tiktokId(source)==AVPostIdentity.tiktokId(resolved))) resolved else ""
+            "X" -> if(AVXProvider.id(source)?.let{it==AVXProvider.id(resolved)}==true)resolved else ""
+            "YouTube" -> GoOutputOptions.videoKey(source)?.takeIf{it==GoOutputOptions.videoKey(resolved)}?:""
             else -> ""
         }
     }

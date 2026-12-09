@@ -27,6 +27,10 @@ internal object AVFailure {
             "failed to initialize" in msg || "extractor runtime" in msg -> "runtime-init"
             "javascript runtime" in msg || "challenge solving failed" in msg || "challenge solver" in msg -> "youtube-js"
             explicitAccessRequired(error) || "sign in" in msg || "not a bot" in msg -> "access-required"
+            generateSequence(error){it.cause?.takeIf{c->c!==it}}.take(8).any {
+                it is java.net.SocketTimeoutException || it is java.net.UnknownHostException ||
+                it is java.net.ConnectException || it is java.net.NoRouteToHostException || it is javax.net.ssl.SSLException
+            } || "timed out" in msg || "timeout" in msg || "temporary failure in name resolution" in msg || "connection reset" in msg -> "network-transient"
             "requested format is not available" in msg -> "format-unavailable"
             "video unavailable" in msg || "video has been removed" in msg -> "video-unavailable"
             else -> error.javaClass.simpleName
@@ -36,6 +40,7 @@ internal object AVFailure {
         val msg=causeText(error)
         val status=httpStatus(error)
         return when {
+            error is AVMetadataLimit -> "The public metadata exceeds safe processing limits."
             error is GoFolderFailure -> "Selected download folder is unavailable. Choose it again in Settings."
             error is GoRuntimeFailure -> error.message.orEmpty()
             error is AVUnsafeUrl || "unsafe or non-public https" in msg -> "This is not a supported public HTTPS destination."

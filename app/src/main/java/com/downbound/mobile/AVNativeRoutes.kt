@@ -1,36 +1,30 @@
 package com.downbound.mobile
 
 import android.content.Context
+import com.downbound.mobile.core.media.MediaRouteProfile
+import com.downbound.mobile.core.media.NativeRouteDecision
+import java.net.URI
 
-/** Lightweight on-device online learning; only ranks known public routes, never invents URLs. */
+/** Store only anonymous, bounded route statistics. Never store post IDs, URLs or cookies. */
 internal object AVNativeRoutes {
-    internal data class Observation(val count:Int=0,val score:Float=0.5f)
-    internal fun update(prior:Observation,success:Boolean,elapsedMs:Long):Observation {
-        val reward=if(success) 1f/(1f+elapsedMs.coerceAtLeast(0)/1500f) else 0f
-        return Observation((prior.count+1).coerceAtMost(100000),prior.score*0.75f+reward*0.25f)
+    private fun profile(provider:String,url:String):String {
+        val u=URI(url)
+        return MediaRouteProfile.bucket(provider,u.host.orEmpty(),u.path.orEmpty())
     }
-    internal fun rank(routes:List<String>,observations:Map<String,Observation>):List<String> {
-        return routes.sortedByDescending { route ->
-            val o=observations[route] ?: Observation()
-            // Keep established default order until there is enough comparative evidence.
-            if(o.count<3) 0.5f else o.score
-        }
+    private fun read(p:android.content.SharedPreferences,key:String)=NativeRouteDecision.Observation(
+        p.getInt("$key.count",0),p.getFloat("$key.score",0.5f),p.getLong("$key.last",0))
+    private fun prefs(context:Context?)=context?.applicationContext?.getSharedPreferences("av_native_route_learning_v2",0)
+
+    @Synchronized fun order(context:Context?,provider:String,url:String,routes:List<String>):List<String> {
+        val p=prefs(context)?:return routes
+        val prefix=profile(provider,url)
+        return NativeRouteDecision.rank(routes,routes.associateWith{read(p,"$prefix.$it")},System.currentTimeMillis())
     }
-    @Synchronized fun order(context:Context?,provider:String,routes:List<String>):List<String> {
-        val prefs=context?.applicationContext?.getSharedPreferences("av_native_route_learning",0) ?: return routes
-        return rank(routes,routes.associateWith { route ->
-            val key="$provider.$route"
-            val age=System.currentTimeMillis()-prefs.getLong("$key.last",0)
-            if(age>15*60*1000) Observation() else Observation(prefs.getInt("$key.count",0),prefs.getFloat("$key.score",0.5f))
-        })
-    }
-    @Synchronized fun record(context:Context?,provider:String,route:String,success:Boolean,elapsedMs:Long) {
-        val prefs=context?.applicationContext?.getSharedPreferences("av_native_route_learning",0) ?: return
-        val key="$provider.$route"
-        val now=System.currentTimeMillis()
-        val prior=if(now-prefs.getLong("$key.last",0)>15*60*1000) Observation()
-            else Observation(prefs.getInt("$key.count",0),prefs.getFloat("$key.score",0.5f))
-        val next=update(prior,success,elapsedMs)
-        prefs.edit().putInt("$key.count",next.count).putFloat("$key.score",next.score).putLong("$key.last",now).apply()
+
+    @Synchronized fun record(context:Context?,provider:String,url:String,route:String,success:Boolean,elapsedMs:Long) {
+        val p=prefs(context)?:return
+        val key=profile(provider,url)+"."+route
+        val next=NativeRouteDecision.update(read(p,key),success,elapsedMs,System.currentTimeMillis())
+        p.edit().putInt("$key.count",next.count).putFloat("$key.score",next.score).putLong("$key.last",next.at).apply()
     }
 }

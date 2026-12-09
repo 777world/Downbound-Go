@@ -8,6 +8,16 @@ import java.net.URI
 
 /** Parses only publicly delivered structured post data matching the requested post. */
 object AVPostParser {
+    private fun restricted(v:JSONObject):Boolean =
+        v.optBoolean("copyright_blocked") || v.optBoolean("is_private") || v.optBoolean("privateItem") ||
+        v.optBoolean("secret") || v.optBoolean("forFriend") || v.optBoolean("isProhibited") ||
+        v.optBoolean("has_drm") || v.optBoolean("is_protected") || v.optBoolean("downloadDisabled") ||
+        v.optJSONObject("owner")?.optBoolean("is_private")==true ||
+        v.optJSONObject("user")?.optBoolean("is_private")==true ||
+        v.optJSONObject("author")?.optBoolean("privateAccount")==true ||
+        v.optJSONObject("video")?.optBoolean("downloadDisabled")==true ||
+        v.optJSONObject("video")?.optBoolean("has_drm")==true ||
+        v.optJSONObject("item_control")?.optBoolean("can_download",true)==false
     private fun edgesOrCarouselAbsent(n:JSONObject)=n.optJSONObject("edge_sidecar_to_children")==null && n.optJSONArray("carousel_media")==null
     internal fun instagramBlocked(doc:Document,url:String):Boolean {
         val key=AVInstagramLink.id(url)?:return false
@@ -39,11 +49,10 @@ object AVPostParser {
     }
     fun parse(doc:Document,url:String):AVAnalysis? {
         val host=URI(url).host?.lowercase().orEmpty()
-        val path=URI(url).path.orEmpty()
         val tiktok=host=="tiktok.com" || host.endsWith(".tiktok.com")
         val instagram=host=="instagram.com" || host.endsWith(".instagram.com")
         val key=when {
-            tiktok -> Regex("/(?:video|photo)/(\\d+)").find(path)?.groupValues?.get(1)
+            tiktok -> AVPostIdentity.tiktokId(url)
             instagram -> AVInstagramLink.id(url)
             else -> null
         } ?: return null
@@ -56,18 +65,26 @@ object AVPostParser {
         var visited=0
         var blocked=false
         fun walk(v:Any?,depth:Int=0) {
+            if(Thread.currentThread().isInterrupted)throw InterruptedException("Media parsing cancelled")
             if(depth>40 || ++visited>80000) return
             when(v) {
                 is JSONObject -> {
                     val matches=if(tiktok) (v.optString("id")==key || v.optString("aweme_id")==key || v.optString("itemId")==key) else v.optString("shortcode")==key || v.optString("code")==key
                     if(matches) {
-                        if(v.optBoolean("copyright_blocked") || v.optBoolean("is_private") || v.optBoolean("privateItem")) blocked=true
+                        if(restricted(v)) blocked=true
+                        if(instagram) {
+                            val edges=v.optJSONObject("edge_sidecar_to_children")?.optJSONArray("edges")
+                            val carousel=v.optJSONArray("carousel_media")
+                            if(edges!=null && (0 until minOf(edges.length(),50)).any{edges.optJSONObject(it)?.optJSONObject("node")?.let(::restricted)==true})blocked=true
+                            if(carousel!=null && (0 until minOf(carousel.length(),50)).any{carousel.optJSONObject(it)?.let(::restricted)==true})blocked=true
+                        }
                         nodes.add(v)
                     }
                     v.keys().forEach { name ->
                         val child=v.opt(name)
                         if(instagram && name=="contextJSON" && child is String && child.length<=2*1024*1024) {
-                            runCatching { walk(JSONTokener(child).nextValue(),depth+1) }
+                            val parsed=try{JSONTokener(child).nextValue()}catch(e:org.json.JSONException){null}
+                            if(parsed!=null)walk(parsed,depth+1)
                         } else walk(child,depth+1)
                     }
                 }
@@ -75,7 +92,11 @@ object AVPostParser {
             }
         }
         doc.select("script[type=application/json],script[type=application/ld+json],script#SIGI_STATE,script#__UNIVERSAL_DATA_FOR_REHYDRATION__").forEach {
-            if(it.data().contains(key)) runCatching { walk(JSONTokener(it.data()).nextValue()) }
+            val body=it.data()
+            if(body.length<=4*1024*1024 && body.contains(key)){
+                val parsed=try{JSONTokener(body).nextValue()}catch(e:org.json.JSONException){null}
+                if(parsed!=null)walk(parsed)
+            }
         }
         if(instagram) {
             // Public embed page delivers inert JSON as the argument of ServerJS.handle.
@@ -84,11 +105,13 @@ object AVPostParser {
                 val body=script.data()
                 if(body.length<=2*1024*1024 && body.contains("contextJSON") && body.contains("s.handle(")) {
                     val start=body.indexOf("s.handle(")+"s.handle(".length
-                    runCatching { walk(JSONTokener(body.substring(start)).nextValue()) }
+                    val parsed=try{JSONTokener(body.substring(start)).nextValue()}catch(e:org.json.JSONException){null}
+                    if(parsed!=null)walk(parsed)
                 }
             }
         }
-        if(blocked) return null
+        if(blocked) throw AVSourceUnavailable()
+        if(visited>80000)throw AVMetadataLimit()
         for(node in nodes) {
             if(node.optBoolean("privateItem") || node.optBoolean("secret") || node.optBoolean("forFriend") || node.optBoolean("isProhibited")) continue
             val items=mutableListOf<AVMedia>()
@@ -112,10 +135,10 @@ object AVPostParser {
                 if(!uri.scheme.equals("https",true) || uri.userInfo!=null || (allowed.none { h==it || h.endsWith("."+it) } && !(tiktok && h.matches(Regex("v[0-9]+-webapp(?:-[a-z0-9]+)*\\.tiktok\\.com"))))) return false
                 return uri.port in listOf(-1,443)
             }
-            fun addVariants(urls:List<String>,kind:String,thumb:String?=null):Boolean {
+            fun addVariants(urls:List<String>,kind:String,thumb:String?=null,durationMs:Long=0):Boolean {
                 val valid=urls.distinct().filter(::allowedAsset).take(3)
                 val u=valid.firstOrNull() ?: return false
-                if(items.none { it.url==u }) items.add(AVMedia(title,u,kind,false,thumb?.takeIf(::allowedAsset) ?: if(kind=="Image") u else null, alternatives=valid.drop(1)))
+                if(items.none { it.url==u }) items.add(AVMedia(title,u,kind,false,thumb?.takeIf(::allowedAsset) ?: if(kind=="Image") u else null, alternatives=valid.drop(1),durationMs=durationMs))
                 return true
             }
             if(tiktok) {
@@ -131,21 +154,26 @@ object AVPostParser {
                 } else {
                     val video=node.optJSONObject("video")
                     if(node.optBoolean("downloadDisabled") || video?.optBoolean("downloadDisabled")==true ||
-                        node.optJSONObject("item_control")?.optBoolean("can_download",true)==false) continue
+                        node.optJSONObject("item_control")?.optBoolean("can_download",true)==false) throw AVSourceUnavailable()
                     val urls=listOf("downloadAddr","download_addr","DownloadAddr").flatMap { addresses(video?.opt(it)) }
                     val cover=listOf("cover","originCover","origin_cover","dynamicCover","cover_url").flatMap{addresses(video?.opt(it))}.firstOrNull(::allowedAsset)
-                    addVariants(urls,"Video",cover)
+                    val seconds=video?.optDouble("duration",0.0)?:0.0
+                    val duration=seconds.takeIf{it.isFinite() && it>0 && it<=86400}?.let{(it*1000).toLong()}?:0L
+                    addVariants(urls,"Video",cover,duration)
                 }
             } else {
                 fun item(n:JSONObject) {
                     fun candidates(array:JSONArray?):List<String> = if(array==null) emptyList() else
-                        (0 until minOf(array.length(),8)).mapNotNull { array.optJSONObject(it)?.optString("url") }
-                    val videos=listOf(n.optString("video_url"))+candidates(n.optJSONArray("video_versions"))
-                    val images=listOf(n.optString("display_url"))+candidates(n.optJSONObject("image_versions2")?.optJSONArray("candidates"))
+                        (0 until minOf(array.length(),32)).mapNotNull { array.optJSONObject(it) }
+                            .sortedByDescending { com.downbound.mobile.core.media.MediaVariantPolicy.area(it.optInt("width"),it.optInt("height")) }
+                            .map { it.optString("url") }.filter{it.isNotBlank()}
+                    val videos=candidates(n.optJSONArray("video_versions"))+listOf(n.optString("video_url"))
+                    val images=candidates(n.optJSONObject("image_versions2")?.optJSONArray("candidates"))+listOf(n.optString("display_url"))
                     val isVideo=n.optBoolean("is_video") || n.optInt("media_type")==2 ||
                         n.optString("__typename") in setOf("GraphVideo","XDTGraphVideo") ||
                         (AVInstagramLink.isReel(url) && n===node && edgesOrCarouselAbsent(n)) || videos.any { it.isNotBlank() }
-                    if(isVideo) addVariants(videos,"Video",images.firstOrNull{it.isNotBlank()}) else addVariants(images,"Image")
+                    val duration=com.downbound.mobile.core.media.MediaVariantPolicy.durationMs(n.optDouble("video_duration",0.0))
+                    if(isVideo) addVariants(videos,"Video",images.firstOrNull(::allowedAsset),duration) else addVariants(images,"Image")
                 }
                 val edges=node.optJSONObject("edge_sidecar_to_children")?.optJSONArray("edges")
                 val carousel=node.optJSONArray("carousel_media")
@@ -157,7 +185,7 @@ object AVPostParser {
                 val expected=edges?.length() ?: carousel?.length() ?: 1
                 if(items.size!=expected) continue
             }
-            if(items.isNotEmpty()) return AVAnalysis(title,items,caption,Regex("#[\\p{L}\\p{N}_]+").findAll(caption).map { it.value }.distinct().toList(),url,"AV Engine",if(tiktok) node.optJSONObject("author")?.optString("uniqueId").orEmpty() else node.optJSONObject("owner")?.optString("username").orEmpty())
+            if(items.isNotEmpty()) return AVAnalysis(title,items,caption,Regex("#[\\p{L}\\p{N}_]+").findAll(caption).map { it.value }.distinct().toList(),url,"AV Engine",if(tiktok) node.optJSONObject("author")?.optString("uniqueId").orEmpty() else node.optJSONObject("owner")?.optString("username").orEmpty().ifBlank{node.optJSONObject("user")?.optString("username").orEmpty()})
         }
         return null
     }

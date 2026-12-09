@@ -35,7 +35,7 @@ class AVPostParserTest {
     }
     @Test fun rejectsExplicitlyPrivatePost() {
         val doc=Jsoup.parse("""<script type="application/json">{"id":"123","privateItem":true,"video":{"downloadAddr":"https://v16-webapp-prime.tiktok.com/media/example.mp4"}}</script>""")
-        assertNull(AVPostParser.parse(doc,"https://www.tiktok.com/@test/video/123"))
+        assertAccessDenied { AVPostParser.parse(doc,"https://www.tiktok.com/@test/video/123") }
     }
     @Test fun parsesPublicInstagramEmbedEnvelope() {
         val inner=org.json.JSONObject().put("gql_data",org.json.JSONObject().put("shortcode_media",org.json.JSONObject("""{"shortcode":"AbC","edge_sidecar_to_children":{"edges":[{"node":{"is_video":false,"display_url":"https://s.cdninstagram.com/a.jpg"}},{"node":{"is_video":true,"video_url":"https://s.fbcdn.net/b.mp4"}}]}}""")))
@@ -46,7 +46,7 @@ class AVPostParserTest {
     @Test fun doesNotResolveCopyrightBlockedEmbed() {
         val inner=org.json.JSONObject("""{"context":{"shortcode":"AbC","copyright_blocked":true},"gql_data":{"shortcode_media":{"shortcode":"AbC","is_video":true,"video_url":"https://s.fbcdn.net/b.mp4"}}}""")
         val outer=org.json.JSONObject().put("contextJSON",inner.toString())
-        assertNull(AVPostParser.parse(Jsoup.parse("<script>s.handle("+outer.toString()+");</script>"),"https://www.instagram.com/p/AbC/"))
+        assertAccessDenied { AVPostParser.parse(Jsoup.parse("<script>s.handle("+outer.toString()+");</script>"),"https://www.instagram.com/p/AbC/") }
     }
     @Test fun acceptsStructuredDownloadAddress() {
         val doc=Jsoup.parse("""<script type="application/json">{"aweme_id":"123","video":{"download_addr":{"url_list":["https://untrusted.example/ignored.mp4","https://v16-webapp-prime.tiktok.com/valid.mp4"]}}}</script>""")
@@ -54,7 +54,15 @@ class AVPostParserTest {
     }
     @Test fun doesNotOfferDisabledDownloads() {
         val doc=Jsoup.parse("""<script type="application/json">{"id":"123","item_control":{"can_download":false},"video":{"downloadAddr":"https://v16-webapp-prime.tiktok.com/valid.mp4"}}</script>""")
-        assertNull(AVPostParser.parse(doc,"https://www.tiktok.com/@test/video/123"))
+        assertAccessDenied { AVPostParser.parse(doc,"https://www.tiktok.com/@test/video/123") }
+    }
+    @Test fun conflictingPublicNodeDoesNotOverrideRestriction() {
+        val doc=Jsoup.parse("""<script type="application/json">{"items":[{"id":"123","video":{"downloadAddr":"https://a.tiktokcdn.com/test.mp4"}},{"id":"123","downloadDisabled":true}]}</script>""")
+        assertAccessDenied { AVPostParser.parse(doc,"https://www.tiktok.com/@test/video/123") }
+    }
+    private fun assertAccessDenied(block:()->Unit) {
+        try { block();fail("Expected terminal access denial") }
+        catch(e:AVSourceUnavailable){assertFalse(AVEnginePolicy.mayFallback(e))}
     }
     @Test fun rejectsIncompletePhotoCarousel() {
         val doc=Jsoup.parse("""<script type="application/json">{"id":"123","imagePost":{"images":[{"imageURL":{"urlList":["https://a.tiktokcdn.com/one.jpg"]}},{"imageURL":{"urlList":["https://bad.example/two.jpg"]}}]}}</script>""")

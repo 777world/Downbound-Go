@@ -16,6 +16,8 @@ internal object AVPublicAccess {
                 path=="/login" || path=="/login.php" || path=="/checkpoint" || path.startsWith("/checkpoint/")
             h=="x.com" || h=="twitter.com" || h=="www.x.com" || h=="www.twitter.com" ->
                 path=="/login" || path=="/i/flow/login"
+            h=="accounts.google.com" -> true
+            h=="youtube.com" || h.endsWith(".youtube.com") -> path=="/signin" || path=="/login"
             else -> false
         }
     }

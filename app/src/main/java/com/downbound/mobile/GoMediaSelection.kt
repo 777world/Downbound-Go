@@ -10,7 +10,7 @@ internal object GoMediaSelection {
         val media=chosen.map{
             if(it.kind!="Video")it else {
                 val exact=format?.takeIf{f->!audioOnly && it.extractor && it.format.isNullOrBlank() && result.formats.any{v->v.key==f.key}}
-                it.copy(audioOnly=audioOnly,quality=if(audioOnly)0 else exact?.height?:quality,
+                it.copy(audioOnly=audioOnly,quality=if(audioOnly)0 else if(!it.extractor)it.quality else exact?.height?:quality,
                     format=exact?.key?:it.format,resolvedUrl=if(exact!=null)null else it.resolvedUrl)
             }
         }

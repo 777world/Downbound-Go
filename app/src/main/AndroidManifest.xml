@@ -28,7 +28,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity android:name=".QuickDownloadActivity" android:exported="true" android:theme="@style/Theme.Downbound.Quick" android:excludeFromRecents="true">
+        <activity android:name=".QuickDownloadActivity" android:label="Downbound Go" android:icon="@mipmap/ic_launcher" android:exported="true" android:theme="@style/Theme.Downbound.Quick" android:excludeFromRecents="true">
             <intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="magnet" /></intent-filter>
             <intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><data android:scheme="content" android:mimeType="application/x-bittorrent" /></intent-filter>
             <intent-filter><action android:name="android.intent.action.SEND" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="text/plain" /></intent-filter>
@@ -38,7 +38,7 @@
         <activity android:name=".GoInstantShareActivity"
             android:exported="true"
             android:label="@string/go_instant_share"
-            android:icon="@drawable/ic_go_instant"
+            android:icon="@mipmap/ic_quickbound"
             android:theme="@style/Theme.Downbound.Quick"
             android:excludeFromRecents="true">
             <intent-filter>

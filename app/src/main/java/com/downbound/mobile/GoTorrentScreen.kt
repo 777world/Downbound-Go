@@ -59,6 +59,13 @@ internal fun GoTorrentScreen(modifier:Modifier,items:List<DownloadItem>,reposito
     LazyColumn(modifier.fillMaxSize(),contentPadding=PaddingValues(start=20.dp,end=20.dp,top=12.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         item(key="torrent-controls") {
         Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        val notificationManager=c.getSystemService(android.app.NotificationManager::class.java)
+        val notificationsEnabled=androidx.core.app.NotificationManagerCompat.from(c).areNotificationsEnabled() &&
+            (android.os.Build.VERSION.SDK_INT<26 || notificationManager.getNotificationChannel("torrent_transfer")?.importance!=android.app.NotificationManager.IMPORTANCE_NONE)
+        if(activeCount>0 && !notificationsEnabled){
+            Text(tr("Torrent progress notifications are disabled."),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick={c.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,c.packageName))}){Text(tr("Enable notifications"))}
+        }
         if(items.isNotEmpty()) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
             Text(activeCount.toString()+" "+tr("Active")+"  /  "+pausedCount+" "+tr("Paused"),Modifier.weight(1f),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             if(activeCount>0)TextButton(enabled=!busy,onClick={act{TorrentJobs.pauseAll(c)}}){Text(tr("Pause all"))}
@@ -113,6 +120,10 @@ internal fun GoTorrentScreen(modifier:Modifier,items:List<DownloadItem>,reposito
                         }
                         GoTransferProgress(progress=item.progress,active=item.status==DownloadManager.STATUS_RUNNING,determinate=item.totalBytes>0L)
                         Text(formatBytes(item.downloadedBytes)+" / "+formatBytes(item.totalBytes),style=MaterialTheme.typography.bodySmall)
+                        if(item.status==DownloadManager.STATUS_RUNNING && (stats?.receivedBytes?:0L)>item.downloadedBytes && item.totalBytes>0L){
+                            Text(tr("Received, including unfinished pieces")+": "+formatBytes(GoTorrentPolicy.receivedProgress(item.downloadedBytes,stats?.receivedBytes?:0L,item.totalBytes)),
+                                style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         if(stats!=null){
                             HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
                             GoAdaptivePair(first={m->TorrentMetric(tr("Download speed"),GoTorrentStats.rate(stats.downBps),m)},
@@ -124,8 +135,16 @@ internal fun GoTorrentScreen(modifier:Modifier,items:List<DownloadItem>,reposito
                                 Text(stats.eta?.let{GoTorrentPolicy.etaLabel(it)}?:"?",style=MaterialTheme.typography.bodyMedium)
                             }
                             if(stats.swarmSeeds!=null || stats.swarmLeechers!=null)Text(
-                                tr("Tracker estimate")+": "+(stats.swarmSeeds?.toString()?:"?")+" "+tr("Seeders")+" ? "+(stats.swarmLeechers?.toString()?:"?")+" "+tr("Leechers"),
+                                tr("Tracker estimate")+": "+(stats.swarmSeeds?.toString()?:"?")+" "+tr("Seeders")+" \u00b7 "+(stats.swarmLeechers?.toString()?:"?")+" "+tr("Leechers"),
                                 style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            var showDiscovery by remember(item.id){mutableStateOf(false)}
+                            TextButton(onClick={showDiscovery=!showDiscovery}){Text(tr(if(showDiscovery)"Hide discovery details" else "Discovery details"))}
+                            if(showDiscovery){
+                                GoAdaptivePair(first={m->TorrentMetric(tr("Known peers"),stats.knownPeers.toString(),m)},
+                                    second={m->TorrentMetric(tr("Connection candidates"),stats.candidates.toString(),m)})
+                                stats.dhtNodes?.let{Text(tr("DHT nodes")+": "+it,style=MaterialTheme.typography.bodySmall)}
+                                stats.incoming?.let{Text(tr(if(it)"Incoming peer connection observed" else "No incoming peer connection observed"),style=MaterialTheme.typography.bodySmall)}
+                            }
                         }else if(!item.detail.isNullOrBlank() && item.detail!=phase)Text(tr(item.detail),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically) {
                             TextButton(enabled=!busy,onClick={act{if(paused)TorrentJobs.resume(c,item.id)else TorrentJobs.pause(c,item.id)}}){Text(tr(if(paused)"Resume" else "Pause"))}

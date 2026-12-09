@@ -25,6 +25,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.SideEffect
@@ -133,7 +134,9 @@ fun DownboundApp(sharedLink: String?, clipboardLink: Pair<Long,String>? = null,l
     var linkText by rememberSaveable { mutableStateOf(sharedLink.orEmpty()) }
     var linkInfo by remember { mutableStateOf<LinkInfo?>(null) }
     var feedback by rememberSaveable { mutableStateOf<String?>(null) }
-    var showSettings by remember { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var openAbout by rememberSaveable { mutableStateOf(false) }
+    var recentHidden by rememberSaveable { mutableStateOf(preferences.getBoolean("home_recent_hidden",false)) }
     var showSupport by rememberSaveable { mutableStateOf(false) }
     var supportVisit by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
@@ -266,17 +269,19 @@ fun DownboundApp(sharedLink: String?, clipboardLink: Pair<Long,String>? = null,l
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
                 if(selectedTab==AppTab.HOME || selectedTab==AppTab.BROWSER) TopAppBar(
-                    expandedHeight=topBarHeight,
-                    title = {
-                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)) {
-                            Image(painterResource(if(dark) R.drawable.go_mark_white else R.drawable.go_mark_black),
-                                contentDescription=null,modifier=Modifier.size(32.dp),contentScale=ContentScale.Fit)
-                            Text("Downbound Go",style=MaterialTheme.typography.titleLarge,
-                                maxLines=1,overflow=TextOverflow.Ellipsis)
-                        }
-                    },
+                    expandedHeight=48.dp,
+                    title = {},
+                    navigationIcon = { HomeLanguageControl() },
                     actions = {
-                        IconButton(onClick = { showSettings = true }) {
+                        IconButton(onClick={
+                            val next=if(dark)ThemeMode.LIGHT else ThemeMode.DARK
+                            themeMode=next
+                            preferences.edit { putString("theme",next.name) }
+                        }) {
+                            Icon(if(dark)DownboundIcons.Sun else DownboundIcons.Moon,
+                                contentDescription=tr(if(dark)"Light" else "Dark"),modifier=Modifier.size(23.dp))
+                        }
+                        IconButton(onClick = { openAbout=false;showSettings=true }) {
                             Icon(DownboundIcons.Settings, contentDescription = tr("Settings"), modifier=Modifier.size(23.dp))
                         }
                         Spacer(Modifier.width(8.dp))
@@ -289,7 +294,7 @@ fun DownboundApp(sharedLink: String?, clipboardLink: Pair<Long,String>? = null,l
                     expandedHeight=topBarHeight,
                     title={Text(tr(when(selectedTab){AppTab.QUEUE->"Queue";AppTab.TORRENTS->"Torrents";AppTab.LIBRARY->"Library";else->"Home"}),style=MaterialTheme.typography.headlineLarge,maxLines=1,overflow=TextOverflow.Ellipsis)},
                     actions={
-                        IconButton(onClick={showSettings=true}){Icon(DownboundIcons.Settings,tr("Settings"),Modifier.size(22.dp))}
+                        IconButton(onClick={openAbout=false;showSettings=true}){Icon(DownboundIcons.Settings,tr("Settings"),Modifier.size(22.dp))}
                         Spacer(Modifier.width(8.dp))
                     },
                     colors=TopAppBarDefaults.topAppBarColors(containerColor=MaterialTheme.colorScheme.background,titleContentColor=MaterialTheme.colorScheme.onBackground)
@@ -323,12 +328,20 @@ fun DownboundApp(sharedLink: String?, clipboardLink: Pair<Long,String>? = null,l
             when (selectedTab) {
                 AppTab.HOME, AppTab.BROWSER -> HomeScreen(
                     modifier = Modifier.padding(padding),
+                    dark = dark,
+                    onAbout = { openAbout=true;showSettings=true },
                     linkText = linkText,
                     onLinkChange = { linkText = it; linkInfo = null; feedback = null },
                     linkInfo = linkInfo,
                     feedback = feedback,
                     transfers = transfers,
                     completed = completedTransfers,
+                    recentHidden = recentHidden,
+                    onToggleRecent = {
+                        recentHidden=!recentHidden
+                        if(recentHidden){recentDetails=null;forgetRecent=null}
+                        preferences.edit { putBoolean("home_recent_hidden",recentHidden) }
+                    },
                     onQueue = { selectedTab = AppTab.QUEUE },
                     onLibrary = { selectedTab = AppTab.LIBRARY },
                     onRecent = { recentDetails=it },
@@ -397,13 +410,14 @@ fun DownboundApp(sharedLink: String?, clipboardLink: Pair<Long,String>? = null,l
         mediaLink?.let { url -> AVQuickPanel(url, { mediaLink = null }, { mediaLink = null; linkText = ""; linkInfo = null; refresh(); selectedTab = if(TorrentInput.isLink(url)||url.startsWith("content://"))AppTab.TORRENTS else AppTab.QUEUE }) }
         if (showSettings) {
             ModalBottomSheet(
-                onDismissRequest = { showSettings = false },
+                onDismissRequest = { showSettings=false;openAbout=false },
                 containerColor = MaterialTheme.colorScheme.background,
                 sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded=true)
             ) {
                 SettingsSheet(
                     current = themeMode,
-                    onClose = { showSettings=false },
+                    startInAbout = openAbout,
+                    onClose = { showSettings=false;openAbout=false },
                     onSelect = {
                         themeMode = it
                         preferences.edit { putString("theme", it.name) }
@@ -415,14 +429,38 @@ fun DownboundApp(sharedLink: String?, clipboardLink: Pair<Long,String>? = null,l
 }
 
 @Composable
+private fun HomeLanguageControl() {
+    val context=LocalContext.current
+    var expanded by remember { mutableStateOf(false) }
+    val selected=AppLanguage.current(context)
+    Box(Modifier.padding(start=8.dp)) {
+        IconButton(onClick={expanded=true}) {
+            Icon(DownboundIcons.Translate,tr("Language"),Modifier.size(23.dp))
+        }
+        DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}) {
+            listOf("system" to tr("System"),"en" to "English","fr" to "Fran\u00e7ais","ar" to "\u0627\u0644\u0639\u0631\u0628\u064a\u0629").forEach{(code,label)->
+                DropdownMenuItem(
+                    text={Text(label,style=MaterialTheme.typography.bodyMedium)},
+                    trailingIcon={if(selected==code)Icon(Icons.Filled.CheckCircle,null,Modifier.size(18.dp))},
+                    onClick={expanded=false;AppLanguage.select(context,code)}
+                )
+            }
+        }
+    }
+}
+@Composable
 private fun HomeScreen(
     modifier: Modifier,
+    dark: Boolean,
+    onAbout: () -> Unit,
     linkText: String,
     onLinkChange: (String) -> Unit,
     linkInfo: LinkInfo?,
     feedback: String?,
     transfers: List<DownloadItem>,
     completed: List<DownloadItem>,
+    recentHidden:Boolean,
+    onToggleRecent:()->Unit,
     onQueue: () -> Unit,
     onLibrary: () -> Unit,
     onRecent: (DownloadItem)->Unit,
@@ -446,55 +484,80 @@ private fun HomeScreen(
         }.take(3).toList()
     }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=20.dp).padding(top=12.dp,bottom=24.dp),
-        verticalArrangement=Arrangement.spacedBy(24.dp)) {
-        Text(tr("Downloads"),style=MaterialTheme.typography.headlineLarge)
-        Surface(shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        verticalArrangement=Arrangement.spacedBy(20.dp)) {
+        Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
+            Column(
+                Modifier.clip(RoundedCornerShape(18.dp))
+                    .clickable(role=Role.Button,onClickLabel=tr("About"),onClick=onAbout)
+                    .padding(horizontal=24.dp,vertical=10.dp),
+                horizontalAlignment=Alignment.CenterHorizontally,
+                verticalArrangement=Arrangement.spacedBy(8.dp)
+            ) {
+                Image(painterResource(if(dark) R.drawable.go_mark_white else R.drawable.go_mark_black),
+                    contentDescription=null,modifier=Modifier.size(64.dp),contentScale=ContentScale.Fit)
+                Text("Downbound Go",style=MaterialTheme.typography.headlineMedium,
+                    textAlign=TextAlign.Center)
+            }
+        }
+        Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(value=linkText,onValueChange=onLinkChange,modifier=Modifier.fillMaxWidth(),
                     placeholder={Text(tr("Paste a URL"),style=MaterialTheme.typography.bodyLarge)},
                     leadingIcon={Icon(DownboundIcons.Link,null,Modifier.size(20.dp))},
-                    trailingIcon={if(linkText.isNotBlank()) IconButton(onClick={onLinkChange("")}) {Icon(Icons.Filled.Close,contentDescription=tr("Clear link"))}},
+                    trailingIcon={
+                        if(linkText.isNotBlank()) IconButton(onClick={onLinkChange("")}) {Icon(Icons.Filled.Close,contentDescription=tr("Clear link"))}
+                        else TextButton(onClick=onPaste,contentPadding=PaddingValues(horizontal=12.dp)){Text(tr("Paste"),style=MaterialTheme.typography.labelLarge)}
+                    },
                     singleLine=true,textStyle=MaterialTheme.typography.bodyLarge.copy(textDirection=androidx.compose.ui.text.style.TextDirection.Ltr),shape=RoundedCornerShape(14.dp),
                     colors=OutlinedTextFieldDefaults.colors(focusedContainerColor=MaterialTheme.colorScheme.surfaceContainerLow,unfocusedContainerColor=MaterialTheme.colorScheme.surfaceContainerLow,
                         unfocusedBorderColor=MaterialTheme.colorScheme.outlineVariant,focusedBorderColor=MaterialTheme.colorScheme.onSurface))
-                GoAdaptivePair(first={ actionModifier ->
-                    OutlinedButton(onClick=onPaste,modifier=actionModifier.heightIn(min=50.dp),shape=MaterialTheme.shapes.medium,
-                        contentPadding=PaddingValues(horizontal=10.dp,vertical=8.dp)) {
-                        Icon(DownboundIcons.Clipboard,null,Modifier.size(17.dp));Spacer(Modifier.width(7.dp));Text(tr("Paste"))
-                    }
-                },second={ actionModifier ->
-                    Button(onClick=onAnalyze,enabled=linkText.isNotBlank(),modifier=actionModifier.heightIn(min=50.dp),shape=MaterialTheme.shapes.medium,
-                        contentPadding=PaddingValues(horizontal=10.dp,vertical=8.dp)) {
-                        Text(tr("Continue"));Spacer(Modifier.width(7.dp));DirectionalIcon(DownboundIcons.ArrowRight,null,Modifier.size(17.dp))
-                    }
-                })
+                Button(onClick=onAnalyze,enabled=linkText.isNotBlank(),modifier=Modifier.fillMaxWidth().heightIn(min=50.dp),shape=RoundedCornerShape(14.dp),
+                    contentPadding=PaddingValues(horizontal=16.dp,vertical=10.dp)) {
+                    Text(tr("Continue"),style=MaterialTheme.typography.labelLarge)
+                    Spacer(Modifier.width(8.dp))
+                    DirectionalIcon(DownboundIcons.ArrowRight,null,Modifier.size(17.dp))
+                }
                 if(!feedback.isNullOrBlank()) Text(tr(feedback),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
                 Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clip(MaterialTheme.shapes.small).clickable(onClick=onTorrentFile).padding(horizontal=4.dp),
                     verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                     Icon(DownboundIcons.Folder,null,Modifier.size(20.dp))
                     Text(tr("Open torrent file"),Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium)
                     DirectionalIcon(DownboundIcons.Chevron,null,Modifier.size(16.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+        }
+        Surface(shape=RoundedCornerShape(16.dp),color=MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxWidth().padding(horizontal=14.dp)) {
+                HomeCountRow("In queue",activeCount,DownboundIcons.Download,onQueue)
+                HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+                HomeCountRow("Completed",completed.size,DownboundIcons.Folder,onLibrary)
+                if(torrentCount>0) {
+                    HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+                    HomeCountRow("Torrents",torrentCount,DownboundIcons.Link,onTorrentQueue)
+                }
             }
         }
-        Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            GoAdaptivePair(
-                first={ MetricCard("In queue",activeCount.toString(),it,onQueue) },
-                second={ MetricCard("Completed",completed.size.toString(),it,onLibrary) }
-            )
-            if(torrentCount>0) MetricCard("Torrents",torrentCount.toString(),Modifier.fillMaxWidth(),onTorrentQueue)
-        }
         if(recent.isNotEmpty()) {
-            Column {
-                Row(verticalAlignment=Alignment.CenterVertically) {
-                    Text(tr("Recent"),style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f))
-                    TextButton(onClick=onLibrary){Text(tr("View library"))}
+            Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth().padding(start=2.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text(tr("Recent"),style=MaterialTheme.typography.titleMedium,
+                        fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f))
+                    IconButton(onClick=onToggleRecent) {
+                        Icon(if(recentHidden)DownboundIcons.EyeOff else DownboundIcons.Eye,
+                            tr(if(recentHidden)"Show recent" else "Hide recent"),Modifier.size(22.dp),
+                            tint=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick=onLibrary) {
+                        Icon(DownboundIcons.Folder,tr("View library"),Modifier.size(22.dp),
+                            tint=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
-                Surface(shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.surface) {
-                    Column(Modifier.padding(horizontal=14.dp,vertical=4.dp)) {
+                Surface(shape=RoundedCornerShape(16.dp),color=MaterialTheme.colorScheme.surface) {
+                    Column(Modifier.padding(horizontal=12.dp,vertical=2.dp)) {
                         recent.forEachIndexed { index,item ->
-                            CompletedRow(item,onDetails={onRecent(item)},onOpen={onRecentOpen(item)},onForget={onRecentForget(item)})
+                            androidx.compose.runtime.key(item.id) {
+                                if(recentHidden) HiddenRecentRow()
+                                else CompletedRow(item,onDetails={onRecent(item)},onOpen={onRecentOpen(item)},
+                                    onForget={onRecentForget(item)},compactRecent=true)
+                            }
                             if(index<recent.lastIndex) HorizontalDivider(Modifier.padding(start=56.dp),color=MaterialTheme.colorScheme.outlineVariant)
                         }
                     }
@@ -504,6 +567,36 @@ private fun HomeScreen(
     }
 }
 
+/** Privacy mode never composes the original image, filename or metadata. */
+@Composable
+private fun HiddenRecentRow() {
+    Row(Modifier.fillMaxWidth().heightIn(min=72.dp).padding(vertical=6.dp),
+        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment=Alignment.Center) {
+            Icon(DownboundIcons.EyeOff,null,Modifier.size(18.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            // Soft masks are drawn from fixed dimensions, never from sensitive content.
+            Box(Modifier.fillMaxWidth(0.78f).height(12.dp).blur(3.dp).clip(RoundedCornerShape(5.dp))
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha=0.19f)))
+            Box(Modifier.fillMaxWidth(0.43f).height(8.dp).blur(3.dp).clip(RoundedCornerShape(4.dp))
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha=0.12f)))
+        }
+        Spacer(Modifier.size(48.dp))
+    }
+}
+
+@Composable
+private fun HomeCountRow(title:String,count:Int,icon:androidx.compose.ui.graphics.vector.ImageVector,onClick:()->Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min=58.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick=onClick).padding(vertical=8.dp),
+        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+        Icon(icon,null,Modifier.size(20.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(tr(title),Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium)
+        Text(count.toString(),style=MaterialTheme.typography.titleMedium)
+        DirectionalIcon(DownboundIcons.Chevron,null,Modifier.size(14.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
 @Composable
 private fun MetricCard(title: String, value: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(modifier.clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surface).clickable(onClick=onClick)
@@ -535,16 +628,20 @@ internal fun DownloadThumb(item:DownloadItem) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun CompletedRow(item:DownloadItem,onDetails:()->Unit,onOpen:()->Unit,onForget:(()->Unit)?=null,selected:Boolean=false,onToggleSelection:(()->Unit)?=null) {
+internal fun CompletedRow(item:DownloadItem,onDetails:()->Unit,onOpen:()->Unit,onForget:(()->Unit)?=null,selected:Boolean=false,onToggleSelection:(()->Unit)?=null,compactRecent:Boolean=false) {
     var menu by remember(item.id){mutableStateOf(false)}
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
-    Row(Modifier.fillMaxWidth().heightIn(min=64.dp).clip(RoundedCornerShape(12.dp))
+    Row(Modifier.fillMaxWidth().heightIn(min=if(compactRecent)72.dp else 64.dp).clip(RoundedCornerShape(12.dp))
         .then(if(onToggleSelection!=null) Modifier.selectable(selected=selected,role=Role.Checkbox,onClick=onToggleSelection) else Modifier.combinedClickable(onClick=onDetails,onLongClick={menu=true})).padding(vertical=6.dp),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
         DownloadThumb(item)
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
-            Text(item.mediaTitle,style=MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
+            val displayTitle=if(compactRecent) remember(item.mediaTitle) {
+                item.mediaTitle.replace(Regex("\\s+")," ").trim().ifBlank{item.mediaTitle}
+            } else item.mediaTitle
+            Text(displayTitle,style=if(compactRecent) MaterialTheme.typography.bodyMedium.copy(fontWeight=FontWeight.Medium)
+                else MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
             Text(tr(item.provider)+"  ·  "+formatBytes(item.totalBytes),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if(onToggleSelection!=null) Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){Checkbox(selected,onCheckedChange=null)} else Box {

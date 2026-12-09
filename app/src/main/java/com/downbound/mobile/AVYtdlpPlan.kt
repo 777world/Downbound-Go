@@ -3,8 +3,12 @@ import org.json.JSONObject
 
 /** Only engine-generated, public single-video metadata is eligible for reuse. */
 internal object AVYtdlpPlan {
+    internal fun restricted(n:JSONObject):Boolean = n.optBoolean("has_drm") || n.optBoolean("is_live") ||
+        n.optString("availability") in setOf("private","premium_only","subscriber_only","needs_auth")
     private fun publicNode(n:JSONObject):Boolean {
-        if(n.optBoolean("has_drm") || n.optBoolean("is_live") || n.has("cookies") && !n.isNull("cookies") && n.optString("cookies").isNotBlank()) return false
+        if(restricted(n) || n.has("cookies") && !n.isNull("cookies") && n.optString("cookies").isNotBlank()) return false
+        val availability=if(n.isNull("availability"))"" else n.optString("availability")
+        if(availability.isNotBlank() && availability !in setOf("public","unlisted"))return false
         val h=n.optJSONObject("http_headers")
         if(h!=null && h.keys().asSequence().any { it.equals("cookie",true)||it.equals("authorization",true)||it.equals("proxy-authorization",true) }) return false
         val u=n.optString("url")
@@ -25,9 +29,10 @@ internal object AVYtdlpPlan {
         return n.optJSONArray("formats")?.length()?.let { it>0 }==true || AVEngine.valid(n.optString("url"))
     }
     /** Strip previous output decisions; the next request must select its own formats. */
-    fun forOutput(raw:String,subtitle:Pair<Boolean,String>?):String? = runCatching {
+    fun forOutput(raw:String,subtitle:Pair<Boolean,String>?,exactFormat:String?=null):String? = runCatching {
         val node=JSONObject(raw)
         if(!eligible(node))return@runCatching null
+        if(exactFormat!=null && (GoMediaFormats.selector(exactFormat)==null || GoMediaFormats.parse(node).none{it.key==exactFormat}))return@runCatching null
         for(key in listOf("requested_downloads","requested_formats","requested_subtitles","__postprocessors","__files_to_move","filepath","_filename","filename"))node.remove(key)
         if(subtitle!=null) {
             val (auto,code)=subtitle

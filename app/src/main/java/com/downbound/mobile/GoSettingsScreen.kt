@@ -50,14 +50,16 @@ private fun openExternal(context:android.content.Context,url:String) {
 }
 
 @Composable
-fun SettingsSheet(current:ThemeMode,onClose:()->Unit,onSelect:(ThemeMode)->Unit) {
+fun SettingsSheet(current:ThemeMode,onClose:()->Unit,onSelect:(ThemeMode)->Unit,startInAbout:Boolean=false) {
     val context=LocalContext.current
     val dark = when(current) {
         ThemeMode.DARK -> true
         ThemeMode.LIGHT -> false
         ThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
     }
-    var page by rememberSaveable { mutableStateOf(SettingsPage.OVERVIEW) }
+    var page by rememberSaveable(startInAbout) {
+        mutableStateOf(if(startInAbout) SettingsPage.ABOUT else SettingsPage.OVERVIEW)
+    }
     val pageState=androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var engine by remember { mutableStateOf(AVPreferences.mode(context)) }
     var rateLimit by remember { mutableIntStateOf(AVGoSettings.rateLimit(context)) }
@@ -96,7 +98,9 @@ fun SettingsSheet(current:ThemeMode,onClose:()->Unit,onSelect:(ThemeMode)->Unit)
         }
     }
     val notifications=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    BackHandler(enabled=page!=SettingsPage.OVERVIEW){page=SettingsPage.OVERVIEW}
+    BackHandler(enabled=page!=SettingsPage.OVERVIEW){
+        if(startInAbout && page==SettingsPage.ABOUT)onClose() else page=SettingsPage.OVERVIEW
+    }
     DisposableEffect(page) {
         val prefs=context.getSharedPreferences("av_runtime",0)
         fun refreshEngine(){
@@ -113,7 +117,8 @@ fun SettingsSheet(current:ThemeMode,onClose:()->Unit,onSelect:(ThemeMode)->Unit)
     }
     val engineLabel=when(engine){EngineMode.AUTO->"Automatic";EngineMode.NATIVE->"AV Engine only";EngineMode.YTDLP->"yt-dlp"}
     Column(Modifier.fillMaxWidth().heightIn(max=(with(androidx.compose.ui.platform.LocalDensity.current){androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height.toDp()}-64.dp).coerceAtLeast(180.dp)).navigationBarsPadding().padding(horizontal=20.dp)) {
-        GoSheetHeader(page.label,onClose,if(page!=SettingsPage.OVERVIEW) {{page=SettingsPage.OVERVIEW}} else null)
+        GoSheetHeader(page.label,onClose,
+            if(page!=SettingsPage.OVERVIEW && !(startInAbout && page==SettingsPage.ABOUT)) {{page=SettingsPage.OVERVIEW}} else null)
         pageState.SaveableStateProvider(page.name) {
             Column(Modifier.fillMaxWidth().weight(1f,fill=false).verticalScroll(rememberScrollState()).padding(top=16.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(24.dp)) {
                 when(page) {

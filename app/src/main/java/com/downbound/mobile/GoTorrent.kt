@@ -74,7 +74,7 @@ internal object TorrentInput {
 
 internal data class TorrentFileItem(val index:Int,val path:String,val size:Long)
 internal data class TorrentPreview(val data:ByteArray,val name:String,val hash:String,val files:List<TorrentFileItem>,val privateTorrent:Boolean,val trackerCount:Int)
-internal data class TorrentOptions(val priorities:Map<Int,Int>,val sequential:Boolean,val firstLast:Boolean,val seedMinutes:Int,val downKib:Int,val upKib:Int,val unmetered:Boolean,val utp:Boolean)
+internal data class TorrentOptions(val priorities:Map<Int,Int>,val sequential:Boolean,val firstLast:Boolean,val seedMinutes:Int,val downKib:Int,val upKib:Int,val unmetered:Boolean,val utp:Boolean,val adaptiveUpload:Boolean=false)
 
 internal object GoTorrent {
     private const val MAX_METADATA=8*1024*1024
@@ -139,9 +139,12 @@ internal object GoTorrent {
                     .firstOrNull{matchesMagnet(input,it)}
                 if(cached!=null)return parse(cached)
                 check(metadataPermit.tryAcquire()){"Another torrent is resolving metadata."}
-                val dir=File(context.cacheDir,"torrent-metadata-"+UUID.randomUUID());dir.mkdirs()
-                val session=SessionManager()
+                val dir=File(context.cacheDir,"torrent-metadata-"+UUID.randomUUID())
+                var metadataSession:SessionManager?=null
                 try {
+                    check(dir.mkdirs()) {"Could not create torrent metadata directory."}
+                    val session=SessionManager()
+                    metadataSession=session
                     val network=GoTorrentDiscovery.network(context)
                     // Metadata may be private; do not load public cache until its privacy flag is known.
                     session.start(SessionParams(settings(true)))
@@ -176,7 +179,10 @@ internal object GoTorrent {
                     if(!parse(resolved).privateTorrent)
                         GoTorrentDiscovery.remember(session,network,GoTorrentDiscovery.network(context),true)
                     resolved
-                }finally{try{session.stop()}finally{dir.deleteRecursively();metadataPermit.release()}}
+                }finally{
+                    try {metadataSession?.stop()}
+                    finally {try {dir.deleteRecursively()} finally {metadataPermit.release()}}
+                }
             }
             input.startsWith("content://") -> bounded(context.contentResolver.openInputStream(Uri.parse(input))?:error("Cannot open torrent file."))
             TorrentInput.isLink(input) -> remote(input)
@@ -207,6 +213,7 @@ internal object TorrentJobs {
     private fun request(id:Long,unmetered:Boolean)=OneTimeWorkRequestBuilder<TorrentWorker>()
         .setInputData(workDataOf("id" to id))
         .setConstraints(Constraints.Builder().setRequiredNetworkType(if(unmetered)NetworkType.UNMETERED else NetworkType.CONNECTED).build())
+        .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,1,TimeUnit.MINUTES)
         .addTag("torrent").build()
     fun enqueue(c:Context,preview:TorrentPreview,input:String,options:TorrentOptions):Long=synchronized(gate) {
         val store=AVStore(c)
@@ -224,8 +231,10 @@ internal object TorrentJobs {
         val job=JSONObject().put("title",preview.name).put("mediaTitle",preview.name).put("provider","Torrent").put("engine","libtorrent")
             .put("torrentHash",preview.hash).put("url",if(TorrentInput.isMagnet(input)) input else "").put("source","").put("created",System.currentTimeMillis())
             .put("status",DownloadManager.STATUS_PENDING).put("bytes",0L).put("total",total).put("work",work.id.toString())
+            .put("detail",if(options.unmetered)"Waiting for unmetered network or transfer slot" else "Waiting for network or transfer slot")
             .put("priorities",priorities).put("sequential",options.sequential).put("firstLast",options.firstLast).put("seedMinutes",options.seedMinutes)
             .put("downKib",options.downKib).put("upKib",options.upKib).put("unmetered",options.unmetered).put("utp",options.utp)
+            .put("adaptiveUpload",options.adaptiveUpload)
         try { store.put(id,job);WorkManager.getInstance(c).enqueueUniqueWork("torrent-$id",ExistingWorkPolicy.KEEP,work).result.get() }
         catch(e:Exception){store.delete(id);dir.deleteRecursively();throw e}
         id
@@ -279,7 +288,8 @@ internal object TorrentJobs {
         val previous=JSONObject(j.toString())
         controls(c).edit().remove("$id").commit()
         val work=request(id,j.optBoolean("unmetered"))
-        j.put("status",DownloadManager.STATUS_PENDING).put("work",work.id.toString()).put("detail","Waiting for a transfer slot")
+        j.put("nativeStartFailures",0).put("status",DownloadManager.STATUS_PENDING).put("work",work.id.toString()).put("detail",
+            if(j.optBoolean("unmetered"))"Waiting for unmetered network or transfer slot" else "Waiting for network or transfer slot")
         if(store.updateExisting(id,j))try {
             WorkManager.getInstance(c).enqueueUniqueWork("torrent-$id",ExistingWorkPolicy.REPLACE,work).result.get()
         }catch(e:Exception){
@@ -330,9 +340,14 @@ class TorrentWorker(context:Context,params:WorkerParameters):Worker(context,para
     private fun foreground(title:String,bytes:Long,total:Long,detail:String):ForegroundInfo {
         val nm=c.getSystemService(NotificationManager::class.java)
         if(Build.VERSION.SDK_INT>=26)nm.createNotificationChannel(NotificationChannel("torrent_transfer","Torrent downloads",NotificationManager.IMPORTANCE_LOW))
+        val progress=GoTorrentStats.percent(bytes,total)
+        val line=if(total>0) "$progress · $detail" else detail
         val n=NotificationCompat.Builder(c,"torrent_transfer").setSmallIcon(R.drawable.ic_av_notification).setContentTitle(title.take(100))
-            .setContentText(detail).setSubText("Downbound Go").setOnlyAlertOnce(true).setOngoing(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setProgress(100,(if(total>0)bytes*100.0/total else 0.0).toInt().coerceIn(0,100),total<=0)
+            .setContentText(line).setSubText("Torrent · $progress").setOnlyAlertOnce(true).setOngoing(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS).setPriority(NotificationCompat.PRIORITY_LOW)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(line+if(total>0) "\n"+android.text.format.Formatter.formatFileSize(c,bytes)+" / "+android.text.format.Formatter.formatFileSize(c,total) else ""))
+            .setProgress(1000,(if(total>0)bytes*1000.0/total else 0.0).toInt().coerceIn(0,1000),total<=0)
             .setContentIntent(PendingIntent.getActivity(c,0,Intent(c,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .build()
         val nid=(idKey.hashCode() and Int.MAX_VALUE).coerceAtLeast(1)
@@ -358,17 +373,21 @@ class TorrentWorker(context:Context,params:WorkerParameters):Worker(context,para
         val root=TorrentJobs.root(c,idKey)
         var session:SessionManager?=null
         var checkpoint:GoTorrentCheckpoint?=null
+        var performance:GoTorrentPerformance?=null
         var currentHandle:TorrentHandle?=null
         val exported=mutableListOf<Uri>()
         var terminal:JSONObject?=null
         var sessionNetwork:Long?=null
         var publicSession=false
-        fun peerBudget():Int {
+        var startupPhase="foreground"
+        var nativeStartup=false
+        fun resourceBudget():com.downbound.mobile.core.torrent.TorrentRuntimePolicy.Budget {
             val am=c.getSystemService(android.app.ActivityManager::class.java)
             val mem=android.app.ActivityManager.MemoryInfo().also{am.getMemoryInfo(it)}
             val thermal=Build.VERSION.SDK_INT>=29 &&
                 c.getSystemService(android.os.PowerManager::class.java).currentThermalStatus>=android.os.PowerManager.THERMAL_STATUS_SEVERE
-            return GoTorrentPolicy.peerBudget(active.size,am.isLowRamDevice,mem.lowMemory,thermal)
+            return com.downbound.mobile.core.torrent.TorrentRuntimePolicy.budget(active.size,am.isLowRamDevice,
+                mem.lowMemory,thermal,mem.availMem,mem.threshold)
         }
         fun state(status:Int,detail:String,bytes:Long=job.optLong("bytes"),total:Long=job.optLong("total"),stats:GoTorrentStats?=null) {
             job.put("status",status).put("detail",detail).put("bytes",bytes).put("total",total)
@@ -394,6 +413,7 @@ class TorrentWorker(context:Context,params:WorkerParameters):Worker(context,para
                 state(DownloadManager.STATUS_PENDING,waitingLabel)
                 return Result.retry()
             }
+            startupPhase="metadata"
             val data=File(root,"metadata.torrent").readBytes()
             val preview=GoTorrent.parse(data)
             require(preview.hash==job.optString("torrentHash"))
@@ -405,18 +425,38 @@ class TorrentWorker(context:Context,params:WorkerParameters):Worker(context,para
             val original=if(TorrentInput.isMagnet(job.optString("url"))) AddTorrentParams.parseMagnetUri(job.optString("url")) else AddTorrentParams()
             publicSession=!preview.privateTorrent
             val hints=if(publicSession)(original.peers()+TorrentInput.peerHints(job.optString("url")).map{(host,port)->TcpEndpoint(host,port)}).distinct().take(16) else emptyList()
-            var budget=peerBudget()
+            var resources=resourceBudget()
+            val resourceController=com.downbound.mobile.core.torrent.TorrentRuntimePolicy.BudgetController(resources)
+            var budget=resources.peers
+            val manualUp=job.optInt("upKib",256).coerceIn(0,102400)
+            val autoUpload=job.optBoolean("adaptiveUpload",false) && manualUp==256
+            val adaptive=com.downbound.mobile.core.torrent.AdaptiveTorrentPolicy()
+            var currentUpload=manualUp
             fun startNative():TorrentHandle {
+                nativeStartup=true
+                startupPhase="native-session"
                 val manager=SessionManager()
                 session=manager
                 val settings=GoTorrent.settings(job.optBoolean("utp",true))
                     .downloadRateLimit(job.optInt("downKib").coerceIn(0,102400)*1024)
-                    .uploadRateLimit(job.optInt("upKib",256).coerceIn(0,102400)*1024)
-                budget=peerBudget()
-                settings.connectionsLimit(budget)
+                    .uploadRateLimit(currentUpload*1024)
+                resources=resourceController.update(resourceBudget())
+                budget=resources.peers
+                settings.connectionsLimit(budget).maxQueuedDiskBytes(resources.diskBytes)
                 settings.setEnableDht(publicSession)
+                // Announce one tracker per tier only on bounded, verified public torrents.
+                val trackerCount=(ti.trackers().size+original.trackers().size)
+                val parallelTiers=GoTorrentPolicy.parallelTrackerTiers(publicSession,trackerCount)
+                settings.setBoolean(settings_pack.bool_types.announce_to_all_tiers.swigValue(),parallelTiers)
+                val preferPartials=GoTorrentPolicy.preferPartialPieces(publicSession,job.optBoolean("sequential"),ti.pieceLength())
+                settings.setBoolean(settings_pack.bool_types.prioritize_partial_pieces.swigValue(),preferPartials)
+                android.util.Log.i("GoTorrent","Piece policy prefer_partials="+preferPartials+" piece_bytes="+ti.pieceLength())
+                android.util.Log.i("GoTorrent","Discovery policy parallel_tiers="+parallelTiers+" tracker_count="+trackerCount+" peer_budget="+budget)
                 sessionNetwork=GoTorrentDiscovery.network(c)
                 manager.start(GoTorrentDiscovery.params(settings,sessionNetwork,publicSession))
+                startupPhase="native-listener"
+                performance=GoTorrentPerformance(manager)
+                startupPhase="checkpoint-restore"
                 val restored=GoTorrentCheckpoint.restore(root,ti)
                 val params=restored?:if(TorrentInput.isMagnet(job.optString("url"))) AddTorrentParams.parseMagnetUri(job.optString("url")) else AddTorrentParams()
                 if(restored!=null)android.util.Log.i("GoTorrent","Resume checkpoint loaded")
@@ -433,10 +473,12 @@ class TorrentWorker(context:Context,params:WorkerParameters):Worker(context,para
                 flags=flags.and_(TorrentFlags.SEQUENTIAL_DOWNLOAD.inv())
                 if(job.optBoolean("sequential"))flags=flags.or_(TorrentFlags.SEQUENTIAL_DOWNLOAD)
                 params.flags(flags)
+                startupPhase="native-add"
                 val ec=error_code()
                 val h=TorrentHandle(manager.swig().add_torrent(params.swig(),ec))
                 check(ec.value()==0 && h.isValid){"Could not start torrent: "+ec.message()}
                 currentHandle=h
+                startupPhase="native-resume"
                 checkpoint=GoTorrentCheckpoint(root,manager)
                 h.resume()
                 hints.forEach{peer->runCatching{h.swig().connect_peer(peer.swig())}}
@@ -445,6 +487,9 @@ class TorrentWorker(context:Context,params:WorkerParameters):Worker(context,para
                     h.piecePriority((offset/ti.pieceLength()).toInt(),Priority.SEVEN)
                     h.piecePriority(((offset+it.size-1)/ti.pieceLength()).toInt(),Priority.SEVEN)
                 }
+                nativeStartup=false
+                startupPhase="transfer"
+                job.put("nativeStartFailures",0)
                 return h
             }
             fun closeNative():Long {
@@ -455,6 +500,7 @@ class TorrentWorker(context:Context,params:WorkerParameters):Worker(context,para
                     retained=h.status().totalWantedDone().coerceIn(0,total)
                 }
                 checkpoint?.close();checkpoint=null
+                performance?.close();performance=null
                 GoTorrentDiscovery.remember(session,sessionNetwork,GoTorrentDiscovery.network(c),publicSession)
                 session?.stop();session=null;currentHandle=null
                 return retained
@@ -478,9 +524,10 @@ class TorrentWorker(context:Context,params:WorkerParameters):Worker(context,para
                     state(DownloadManager.STATUS_PAUSED,"Paused; verified files retained",pausedBytes,total)
                     return Result.success()
                 }
-                if(!networkReady(unmetered)) {
+                val currentNetwork=GoTorrentDiscovery.network(c)
+                if(!networkReady(unmetered) || (sessionNetwork!=null && currentNetwork!=sessionNetwork)) {
                     val retained=closeNative()
-                    state(DownloadManager.STATUS_PENDING,waitingLabel,retained,total)
+                    state(DownloadManager.STATUS_PENDING,if(currentNetwork!=null && networkReady(unmetered))"Network changed; resuming verified pieces" else waitingLabel,retained,total)
                     android.util.Log.i("GoTorrent","Network unavailable; checkpoint retained, slot released")
                     return Result.retry()
                 }
@@ -491,6 +538,20 @@ class TorrentWorker(context:Context,params:WorkerParameters):Worker(context,para
                 val rate=s.downloadPayloadRate().coerceAtLeast(0)
                 val now=android.os.SystemClock.elapsedRealtime()
                 val eta=etaEstimator.update(rate.toLong(),now,total,bytes)
+                val overhead=performance?.sample(handle,now,bytes,rate,job.optBoolean("utp",true))
+                if(overhead!=null){
+                    val cm=c.getSystemService(android.net.ConnectivityManager::class.java)
+                    val next=if(autoUpload)adaptive.uploadLimit(now,true,!cm.isActiveNetworkMetered,budget<160,overhead,rate) else manualUp
+                    if(next!=currentUpload){
+                        session?.applySettings(SettingsPack().uploadRateLimit(next*1024));currentUpload=next
+                        android.util.Log.i("GoTorrent","Adaptive upload cap KiB/s="+next)
+                    }
+                    if(adaptive.discoveryDue(now,publicSession,s.state().toString().contains("CHECK",true),s.isFinished,
+                        rate,s.numPeers())){
+                        handle.forceReannounce();handle.forceDHTAnnounce()
+                        android.util.Log.i("GoTorrent","Bounded slow-swarm discovery refresh")
+                    }
+                }
                 val phase=when {
                     s.isFinished && bytes>=total -> "Finishing download"
                     s.state().toString().contains("CHECK",true)->"Checking pieces"
@@ -501,19 +562,25 @@ class TorrentWorker(context:Context,params:WorkerParameters):Worker(context,para
                 val stats=GoTorrentStats(phase,rate.toLong(),s.uploadPayloadRate().coerceAtLeast(0).toLong(),
                     s.numPeers().coerceAtLeast(0),s.numSeeds().coerceAtLeast(0),s.listPeers().coerceAtLeast(0),
                     s.listSeeds().coerceAtLeast(0),s.connectCandidates().coerceAtLeast(0),s.numComplete().takeIf{it>=0},
-                    s.numIncomplete().takeIf{it>=0},eta)
+                    s.numIncomplete().takeIf{it>=0},eta,
+                    if(publicSession)session?.dhtNodes()?.coerceAtLeast(0L) else null,s.hasIncoming())
                 val detail=phase+" | Down "+rate/1024+" KiB/s | Up "+stats.upBps/1024+" KiB/s | "+stats.peers+" peers | "+stats.seeds+" seeds"+(eta?.let{" | ETA "+GoTorrentPolicy.etaLabel(it)}?:"")
                 if(now-lastBudgetCheck>=30000){
-                    val next=peerBudget()
-                    if(next!=budget){
-                        session?.applySettings(SettingsPack().connectionsLimit(next))
-                        handle.swig().set_max_connections(next)
-                        budget=next
+                    val next=resourceController.update(resourceBudget())
+                    if(next!=resources){
+                        session?.applySettings(SettingsPack().connectionsLimit(next.peers).maxQueuedDiskBytes(next.diskBytes))
+                        handle.swig().set_max_connections(next.peers)
+                        resources=next;budget=next.peers
+                        android.util.Log.i("GoTorrent","Resource budget peers="+budget+" disk_bytes="+next.diskBytes)
                     }
                     lastBudgetCheck=now
                 }
                 val stalledMillis=TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-lastProgress)
-                if(!(s.isFinished && bytes==total))check(stalledMillis<TimeUnit.MINUTES.toMillis(30)){"No verified progress for 30 minutes. Resume to retry."}
+                if(!(s.isFinished && bytes==total) && (stalledMillis>=TimeUnit.MINUTES.toMillis(120) || (stalledMillis>=TimeUnit.MINUTES.toMillis(30) && rate<=0))){
+                    val retained=closeNative()
+                    state(DownloadManager.STATUS_PENDING,"Waiting for available peers; automatic retry",retained,total)
+                    return Result.retry()
+                }
                 if(GoTorrentPolicy.shouldReconnect(stalledMillis,now-lastRecovery,recoveryAttempts,rate,
                     s.state().toString().contains("CHECK",true),s.isFinished || bytes>=total)) {
                     val retained=closeNative()
@@ -540,8 +607,11 @@ class TorrentWorker(context:Context,params:WorkerParameters):Worker(context,para
                     announceAttempts=(announceAttempts+1).coerceAtMost(3)
                 }
                 if(now-lastNotify>=1500){
-                    state(DownloadManager.STATUS_RUNNING,detail,bytes,total,stats)
-                    val info=foreground(title,bytes,total,detail);c.getSystemService(NotificationManager::class.java).notify(info.notificationId,info.notification)
+                    // Accurate counters include partial blocks. Keep them separate from completed-piece state.
+                    val received=if(!s.isFinished)GoTorrentPolicy.receivedProgress(bytes,
+                        handle.status(TorrentHandle.QUERY_ACCURATE_DOWNLOAD_COUNTERS).totalWantedDone(),total) else bytes
+                    state(DownloadManager.STATUS_RUNNING,detail,bytes,total,stats.copy(receivedBytes=received))
+                    val info=foreground(title,received,total,detail);c.getSystemService(NotificationManager::class.java).notify(info.notificationId,info.notification)
                     lastNotify=now
                 }
                 if(s.isFinished && bytes==total)break
@@ -555,7 +625,10 @@ class TorrentWorker(context:Context,params:WorkerParameters):Worker(context,para
                     val s=handle.status()
                     val stats=GoTorrentStats("Seeding",0,s.uploadPayloadRate().coerceAtLeast(0).toLong(),s.numPeers().coerceAtLeast(0),s.numSeeds().coerceAtLeast(0),
                         s.listPeers().coerceAtLeast(0),s.listSeeds().coerceAtLeast(0),s.connectCandidates().coerceAtLeast(0),s.numComplete().takeIf{it>=0},s.numIncomplete().takeIf{it>=0},null)
-                    state(DownloadManager.STATUS_RUNNING,"Seeding | "+stats.upBps/1024+" KiB/s",total,total,stats);Thread.sleep(2000)
+                    val seedDetail="Seeding | "+GoTorrentStats.rate(stats.upBps)
+                    state(DownloadManager.STATUS_RUNNING,seedDetail,total,total,stats)
+                    val info=foreground(title,total,total,seedDetail);c.getSystemService(NotificationManager::class.java).notify(info.notificationId,info.notification)
+                    Thread.sleep(2000)
                 }
             }
             closeNative()
@@ -582,9 +655,11 @@ class TorrentWorker(context:Context,params:WorkerParameters):Worker(context,para
             root.deleteRecursively()
             Result.success()
         } catch(e:LinkageError) {
+            android.util.Log.e("GoTorrent","Worker linkage failure phase="+startupPhase+" type="+e.javaClass.simpleName)
             if(store.read(idKey)!=null)runCatching{state(DownloadManager.STATUS_FAILED,"Torrent engine unavailable on this device.")}
             Result.failure()
         } catch(e:Exception) {
+            android.util.Log.w("GoTorrent","Worker failure phase="+startupPhase+" type="+e.javaClass.simpleName)
             if(backgroundStartDenied(e)){
                 if(store.read(idKey)!=null)runCatching{state(DownloadManager.STATUS_PAUSED,"Android restricted background restart. Open Downbound and resume.")}
                 Result.success()
@@ -594,6 +669,12 @@ class TorrentWorker(context:Context,params:WorkerParameters):Worker(context,para
             } else if(isStopped || e is InterruptedException) {
                 if(store.read(idKey)!=null)runCatching{state(DownloadManager.STATUS_PENDING,"Interrupted; waiting to resume")}
                 Result.retry()
+            } else if(nativeStartup && store.read(idKey)!=null &&
+                com.downbound.mobile.core.torrent.TorrentRuntimePolicy.retryStartup(job.optInt("nativeStartFailures",0),
+                    e !is IllegalArgumentException && e !is SecurityException && e !is java.io.IOException)) {
+                job.put("nativeStartFailures",job.optInt("nativeStartFailures",0)+1)
+                state(DownloadManager.STATUS_PENDING,"Native startup interrupted; automatic retry")
+                Result.retry()
             } else {
                 if(store.read(idKey)!=null)runCatching{state(DownloadManager.STATUS_FAILED,(e.message?:"Torrent failed").replace(Regex("(?:https?://|magnet:)\\S+"),"[link]").take(200))}
                 Result.failure()
@@ -601,6 +682,7 @@ class TorrentWorker(context:Context,params:WorkerParameters):Worker(context,para
         } finally {
             runCatching{currentHandle?.let{h->h.pause();checkpoint?.save(h,wait=true)}}
             runCatching{checkpoint?.close()}
+            runCatching{performance?.close()}.onFailure{android.util.Log.w("GoTorrentPerf","Listener cleanup failed: "+it.javaClass.simpleName)}
             runCatching{GoTorrentDiscovery.remember(session,sessionNetwork,GoTorrentDiscovery.network(c),publicSession)}
             runCatching{session?.stop()}
             // Visible exports remain user-owned; a journal prevents duplicates on retry.

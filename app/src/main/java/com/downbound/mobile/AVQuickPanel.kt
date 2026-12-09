@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
@@ -55,9 +56,7 @@ fun AVQuickPanel(raw: String, dismiss: () -> Unit, onQueued: () -> Unit) {
     var activeEngine by remember(raw) { mutableStateOf("AV Engine") }
     val provider = remember(raw) { classifyLink(AVEngine.normalize(raw))?.provider }
     var pageImages by remember(raw) { mutableStateOf(false) }
-    var mode by remember(raw) { mutableStateOf(AVEnginePolicy.effective(AVPreferences.mode(context),provider).let{
-        if(provider=="YouTube" && it==EngineMode.NATIVE)EngineMode.AUTO else it
-    }) }
+    var mode by remember(raw) { mutableStateOf(AVEnginePolicy.effective(AVPreferences.mode(context),provider)) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     var filter by remember { mutableStateOf("All") }
     var selected by remember(raw) { mutableStateOf(setOf<Int>()) }
@@ -117,13 +116,18 @@ fun AVQuickPanel(raw: String, dismiss: () -> Unit, onQueued: () -> Unit) {
             verticalArrangement=Arrangement.spacedBy(6.dp)) {
             val headerContent: @Composable () -> Unit = {
                 Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-            GoSheetHeader("Quick download",dismiss,enabled=!submitting)
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center) {
-                PlatformMark(provider ?: "Direct link")
-                Spacer(Modifier.width(6.dp))
-                Text(analysis?.engine ?: activeEngine,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth().heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically) {
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                    Text(tr("Quick download"),style=MaterialTheme.typography.titleLarge)
+                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        PlatformMark(provider ?: "Direct link")
+                        Text(tr(provider ?: "Direct link")+" · "+tr(analysis?.engine ?: activeEngine),
+                            style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                IconButton(onClick=dismiss,enabled=!submitting){Icon(Icons.Filled.Close,tr("Close"),Modifier.size(22.dp))}
             }
-            Row(Modifier.fillMaxWidth().selectableGroup(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(3.dp).selectableGroup(),horizontalArrangement=Arrangement.spacedBy(3.dp)) {
                 EngineModeChoice(tr("Video & media"),!pageImages,Modifier.weight(1f),!submitting) {
                     if(pageImages){analysis=null;error=null;loading=true;selected=emptySet();pageImages=false;requestNumber++}
                 }
@@ -137,8 +141,8 @@ fun AVQuickPanel(raw: String, dismiss: () -> Unit, onQueued: () -> Unit) {
                 var engineMenu by remember { mutableStateOf(false) }
                 val modeLabel=when(mode){EngineMode.AUTO->"Automatic";EngineMode.NATIVE->"AV Engine";EngineMode.YTDLP->"yt-dlp"}
                 Box {
-                    Surface(onClick={engineMenu=true},enabled=!submitting,shape=RoundedCornerShape(10.dp),color=MaterialTheme.colorScheme.background) {
-                        Row(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(horizontal=12.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Surface(onClick={engineMenu=true},enabled=!submitting,shape=RoundedCornerShape(10.dp),color=MaterialTheme.colorScheme.surface) {
+                        Row(Modifier.fillMaxWidth().heightIn(min=44.dp).padding(horizontal=2.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically) {
                             Text(tr("Engine"),Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium)
                             Text(tr(modeLabel),style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.width(8.dp))
@@ -146,14 +150,14 @@ fun AVQuickPanel(raw: String, dismiss: () -> Unit, onQueued: () -> Unit) {
                         }
                     }
                     DropdownMenu(expanded=engineMenu,onDismissRequest={engineMenu=false}) {
-                        EngineMode.values().filter{provider!="YouTube" || it!=EngineMode.NATIVE}.forEach { choice ->
+                        EngineMode.values().forEach { choice ->
                             val label=when(choice){EngineMode.AUTO->"Automatic";EngineMode.NATIVE->"AV Engine";EngineMode.YTDLP->"yt-dlp"}
                             DropdownMenuItem(text={Text(tr(label))},leadingIcon={RadioButton(selected=choice==mode,onClick=null)},
                                 onClick={engineMenu=false;switchTo(choice)})
                         }
                     }
                 }
-                if(provider=="YouTube" && mode==EngineMode.AUTO)Text(tr("yt-dlp finds formats; AV Transfer accelerates eligible files."),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
             }
             if (loading) {
                 Row(Modifier.fillMaxWidth().padding(vertical=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -178,7 +182,7 @@ fun AVQuickPanel(raw: String, dismiss: () -> Unit, onQueued: () -> Unit) {
                     }) { Text(tr("Copy source link")) }
                 }
                 if(!pageImages) AVEnginePolicy.alternate(mode,classifyLink(AVEngine.normalize(raw))?.provider,activeEngine,it)?.let { alternate ->
-                    if(provider!="YouTube" || alternate==EngineMode.YTDLP) TextButton(onClick={switchTo(alternate)}) { Text(tr(if(alternate==EngineMode.NATIVE) "Try AV Engine" else "Try yt-dlp")) }
+                    TextButton(onClick={switchTo(alternate)}) { Text(tr(if(alternate==EngineMode.NATIVE) "Try AV Engine" else "Try yt-dlp")) }
                 }
             }
                 }
@@ -243,9 +247,9 @@ fun AVQuickPanel(raw: String, dismiss: () -> Unit, onQueued: () -> Unit) {
                             val cover=single?.thumbnail?.takeIf{!pageImages && single.kind=="Video" && AVEngine.valid(it)}
                             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                                 if(cover!=null) AsyncImage(model=remember(cover){coil.request.ImageRequest.Builder(context).data(cover).size(256,256).crossfade(false).build()},contentDescription=null,
-                                    modifier=Modifier.size(64.dp).clip(RoundedCornerShape(9.dp)),contentScale=androidx.compose.ui.layout.ContentScale.Crop)
+                                    modifier=Modifier.size(80.dp).clip(RoundedCornerShape(12.dp)),contentScale=androidx.compose.ui.layout.ContentScale.Crop)
                                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
-                                    Text(result.title,style=MaterialTheme.typography.titleMedium,maxLines=3,overflow=TextOverflow.Ellipsis)
+                                    Text(result.title.trim(),style=MaterialTheme.typography.titleMedium,maxLines=3,overflow=TextOverflow.Ellipsis)
                                     val info=listOf(result.creator.trim(),GoMediaFormats.duration(single?.durationMs?:0L)).filter{it.isNotBlank()}.joinToString(" · ")
                                     if(info.isNotBlank())Text(info,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
                                 }
@@ -297,9 +301,9 @@ fun AVQuickPanel(raw: String, dismiss: () -> Unit, onQueued: () -> Unit) {
                         item(key="output-options") {
                             Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
                                 Text(tr("Output"),style=MaterialTheme.typography.labelLarge)
-                                Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                                    FilterChip(selected=!audioOnly,onClick={audioOnly=false},label={Text(tr("Video"))})
-                                    FilterChip(selected=audioOnly,onClick={audioOnly=true},label={Text(tr("Audio only"))})
+                                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(3.dp).selectableGroup(),horizontalArrangement=Arrangement.spacedBy(3.dp)) {
+                                    EngineModeChoice("Video",!audioOnly,Modifier.weight(1f),!submitting){audioOnly=false}
+                                    EngineModeChoice("Audio only",audioOnly,Modifier.weight(1f),!submitting){audioOnly=true}
                                 }
                                 if(audioOnly)Text("M4A",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 if(!audioOnly && (result.qualities.isNotEmpty() || result.formats.isNotEmpty())) {
@@ -315,23 +319,22 @@ fun AVQuickPanel(raw: String, dismiss: () -> Unit, onQueued: () -> Unit) {
                     }
                     if(thumbnails.isNotEmpty()) {
                         item(key="thumbnail-options") {
-                            Column(verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                                Text(tr("Thumbnail"),style=MaterialTheme.typography.labelLarge)
-                                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                                    listOf("media" to "Media only","both" to "Media + thumbnail","thumb" to "Thumbnail only").forEach { (value,label) ->
-                                        FilterChip(selected=thumbnailMode==value,onClick={thumbnailMode=value},label={Text(tr(label),style=MaterialTheme.typography.labelMedium)})
+                            var open by remember{mutableStateOf(false)}
+                            val choices=listOf("media" to "Media only","both" to "Media + thumbnail","thumb" to "Thumbnail only")
+                            Box {
+                                GoOptionRow(tr("Thumbnail"),tr(choices.first{it.first==thumbnailMode}.second)){open=true}
+                                DropdownMenu(expanded=open,onDismissRequest={open=false}) {
+                                    choices.forEach{(value,label)->
+                                        DropdownMenuItem(text={Text(tr(label))},leadingIcon={RadioButton(selected=thumbnailMode==value,onClick=null)},
+                                            onClick={thumbnailMode=value;open=false})
                                     }
                                 }
-                                if(effectiveThumbnailMode!="media")Text(tr("Save original thumbnail image"),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                     if(hasMeta) {
                         item(key="metadata-toggle") {
-                            OutlinedButton(onClick={showMeta=!showMeta},modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(12.dp)) {
-                                Text(tr(if(showMeta) "Hide details" else "Media details"),modifier=Modifier.weight(1f))
-                                DirectionalIcon(DownboundIcons.Chevron,null,Modifier.size(17.dp))
-                            }
+                            GoOptionRow(tr(if(showMeta) "Hide details" else "Media details"),""){showMeta=!showMeta}
                         }
                         if(showMeta) {
                             val fields=listOf(
@@ -377,11 +380,10 @@ fun AVQuickPanel(raw: String, dismiss: () -> Unit, onQueued: () -> Unit) {
 @Composable
 private fun EngineModeChoice(label:String,selected:Boolean,modifier:Modifier=Modifier,enabled:Boolean=true,onClick:()->Unit) {
     Surface(
-        modifier=modifier.heightIn(min=48.dp).selectable(selected=selected,enabled=enabled,role=Role.RadioButton,onClick=onClick),
-        shape=RoundedCornerShape(11.dp),
-        color=if(selected) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.background,
-        contentColor=if(enabled && selected)MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-        border=androidx.compose.foundation.BorderStroke(1.dp,if(selected)MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline)
+        modifier=modifier.heightIn(min=44.dp).selectable(selected=selected,enabled=enabled,role=Role.RadioButton,onClick=onClick),
+        shape=RoundedCornerShape(9.dp),
+        color=if(selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor=if(enabled && selected)MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant
     ) {
         Box(Modifier.fillMaxWidth().padding(horizontal=5.dp,vertical=10.dp),contentAlignment=Alignment.Center) {
             Text(tr(label),style=MaterialTheme.typography.labelMedium,maxLines=2,overflow=TextOverflow.Ellipsis,

@@ -106,33 +106,57 @@ internal object AVFacebookProvider {
         val thumbnail=(matches.flatMap { n ->
             listOf("preferred_thumbnail","thumbnailImage","first_frame_thumbnail","thumbnail","thumbnail_url","thumbnailUrl","poster","image").flatMap{imageUrls(n.opt(it))}
         }+listOfNotNull(pageImage)).firstOrNull(::validMedia)
+        fun titleText(value:Any?):String? {
+            val text=when(value) {
+                is JSONObject -> value.opt("text") as? String
+                is String -> {
+                    val trimmed=value.trim()
+                    if(trimmed.startsWith("{") && trimmed.length<=65536)
+                        runCatching{JSONObject(trimmed).opt("text") as? String}.getOrNull()
+                    else if(trimmed.startsWith("{") || trimmed.startsWith("["))null
+                    else trimmed
+                }
+                else -> null
+            }
+            return text?.trim()?.takeIf{it.isNotBlank()}?.take(160)
+        }
+        val candidates=linkedMapOf<String,Int>()
+        var fallbackManifest:String?=null
+        var selectedTitle:String?=null
         for(node in matches) {
             val result=node.optJSONObject("videoDeliveryResponseFragment")?.optJSONObject("videoDeliveryResponseResult")
             val progressive=result?.optJSONArray("progressive_urls")
             val modern=if(progressive!=null) (0 until minOf(progressive.length(),32))
                 .mapNotNull { progressive.optJSONObject(it) }
                 .filter { !it.optBoolean("has_drm") && !it.optBoolean("is_protected") }
-                .sortedByDescending { it.optJSONObject("metadata")?.let { m ->
-                    m.optInt("height",0)*10 + if(m.optString("quality").equals("hd",true)) 1 else 0
-                } ?: 0 }
-                .map { it.optString("progressive_url") } else emptyList()
-            val structured=if(node.optString("@type")=="VideoObject") listOf(node.optString("contentUrl")) else emptyList()
-            val urls=(modern+structured+listOf("browser_native_hd_url","playable_url_quality_hd","hd_src","browser_native_sd_url","playable_url","sd_src")
-                .map { node.optString(it) }).filter(::validMedia).distinct()
+                .map { entry ->
+                    val m=entry.optJSONObject("metadata")
+                    val height=m?.optInt("height",0)?.coerceIn(0,16384)?:0
+                    val quality=if(height>0)height*10 else if(m?.optString("quality")?.equals("hd",true)==true)7200 else 3600
+                    entry.optString("progressive_url") to quality
+                } else emptyList()
+            val structured=if(node.optString("@type")=="VideoObject") listOf(node.optString("contentUrl") to 1000) else emptyList()
+            val legacy=listOf("browser_native_hd_url","playable_url_quality_hd","hd_src","browser_native_sd_url","playable_url","sd_src")
+                .mapIndexed { i,field -> node.optString(field) to if(i<3)7200 else 3600 }
+            for((address,score) in modern+structured+legacy) {
+                if(validMedia(address) && (candidates.size<128 || address in candidates))
+                    candidates[address]=maxOf(score,candidates[address]?:0)
+            }
             val hls=node.optJSONArray("hls_playlist_urls")
-            val manifest=if(urls.isEmpty() && hls!=null) (0 until minOf(hls.length(),16))
-                .mapNotNull { hls.optJSONObject(it)?.optString("hls_playlist_url") }
-                .firstOrNull { validMedia(it) && AVHls.isManifest(it) } else null
-            val url=urls.firstOrNull() ?: manifest ?: continue
-            val title=node.optString("title").ifBlank { doc.selectFirst("meta[property=og:title]")?.attr("content").orEmpty() }.ifBlank { "Facebook video" }
-            val desc=doc.selectFirst("meta[property=og:description]")?.attr("content").orEmpty()
-            val duration=matches.asSequence().map { n ->
-                n.optLong("playable_duration_in_ms",0).takeIf{it>0}
-                    ?: (n.optDouble("length_in_second",0.0).coerceIn(0.0,1e9)*1000).toLong()
-            }.firstOrNull{it>0}?:0L
-            return AVAnalysis(title,listOf(AVMedia(title,url,"Video",false,thumbnail=thumbnail,format=if(manifest!=null) "hls-ts" else null,alternatives=urls.drop(1),durationMs=duration)),desc,emptyList(),source,"AV Engine")
+            if(fallbackManifest==null && hls!=null) fallbackManifest=(0 until minOf(hls.length(),16))
+                .mapNotNull { hls.optJSONObject(it)?.takeUnless { entry -> restricted(entry) }?.optString("hls_playlist_url") }
+                .firstOrNull { validMedia(it) && AVHls.isManifest(it) }
+            if(selectedTitle==null)selectedTitle=titleText(node.opt("title"))
         }
-        return null
+        val urls=candidates.entries.sortedByDescending{it.value}.map{it.key}
+        val url=urls.firstOrNull()?:fallbackManifest?:return null
+        val title=selectedTitle?:titleText(doc.selectFirst("meta[property=og:title]")?.attr("content"))?:"Facebook video"
+        val desc=doc.selectFirst("meta[property=og:description]")?.attr("content").orEmpty()
+        val duration=matches.asSequence().map { n ->
+            n.optLong("playable_duration_in_ms",0).takeIf{it>0}
+                ?: (n.optDouble("length_in_second",0.0).coerceIn(0.0,1e9)*1000).toLong()
+        }.firstOrNull{it>0}?:0L
+        return AVAnalysis(title,listOf(AVMedia(title,url,"Video",false,thumbnail=thumbnail,format=if(urls.isEmpty())"hls-ts" else null,alternatives=urls.drop(1).take(2),durationMs=duration)),desc,emptyList(),source,"AV Engine")
     }
 }
 internal class AVSourceUnavailable: IllegalStateException("This source requires access that Downbound does not have.")

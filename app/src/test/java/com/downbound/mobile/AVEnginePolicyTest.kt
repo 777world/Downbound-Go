@@ -25,6 +25,15 @@ class AVEnginePolicyTest {
         assertFalse(AVEnginePolicy.mayFallback(AVUnsafeUrl()))
         assertTrue(AVEnginePolicy.mayFallback(java.util.concurrent.ExecutionException(java.net.SocketTimeoutException())))
     }
+    @Test fun learningIgnoresTransientAndRestrictedFailures() {
+        assertTrue(AVEnginePolicy.learnFailure(IllegalStateException("No explicit media")))
+        assertFalse(AVEnginePolicy.learnFailure(java.net.SocketTimeoutException()))
+        assertFalse(AVEnginePolicy.learnFailure(java.util.concurrent.ExecutionException(java.net.UnknownHostException())))
+        assertFalse(AVEnginePolicy.learnFailure(AVPublicHttpException(503)))
+        assertFalse(AVEnginePolicy.learnFailure(AVSourceUnavailable()))
+        assertFalse(AVEnginePolicy.learnFailure(IllegalStateException("video unavailable")))
+        assertFalse(AVEnginePolicy.mayFallback(OutOfMemoryError()))
+    }
     @Test fun explicitEngineChoiceIsPreserved() {
         assertEquals(EngineMode.YTDLP,AVEnginePolicy.effective(EngineMode.YTDLP,"Facebook"))
         assertEquals(EngineMode.NATIVE,AVEnginePolicy.effective(EngineMode.NATIVE,"YouTube"))

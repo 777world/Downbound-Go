@@ -24,25 +24,6 @@ object AVPublicProvider {
     fun inspect(url: String, context: Context? = null): AVAnalysis {
         val started=System.nanoTime()
         val session=AVPublicSession.create()
-        val xid=AVXProvider.id(url)
-        // X's public embed page is a supported public view; it is not an authenticated API.
-        if(xid!=null) {
-            val routes=linkedMapOf("syndication" to AVXSyndication.url(xid),
-                "embed" to ("https://platform.twitter.com/embed/Tweet.html?id="+xid))
-            val order=AVNativeRoutes.order(context,"X",routes.keys.toList())
-            for(route in order) {
-                val began=System.nanoTime()
-                var success=false
-                try {
-                    val data=AVOptionalPublicView.read { session.page(routes.getValue(route),started,url).second }
-                    if(data!=null) AVXProvider.parse(data,url)?.let {
-                        val resolved=validate(it,started,session,url)
-                        success=true
-                        return resolved
-                    }
-                } finally { AVNativeRoutes.record(context,"X",route,success,(System.nanoTime()-began)/1000000) }
-            }
-        }
         val (received,firstDoc)=session.page(url,started)
         if(AVPublicAccess.facebookAliasLogin(firstDoc,received)) throw AVSourceUnavailable()
         val canonicalAlias=AVPublicAccess.canonicalFacebookAlias(firstDoc,received)
@@ -58,34 +39,51 @@ object AVPublicProvider {
         val requestedProvider=classifyLink(url)?.provider
         val finalProvider=classifyLink(current)?.provider
         if(requestedProvider!="Direct link" && requestedProvider!=finalProvider) error("No explicit downloadable media was published by this page.")
-        val requestedFacebookId=AVFacebookProvider.id(url)
-        if(requestedFacebookId!=null && requestedFacebookId!=AVFacebookProvider.id(current)) error("No explicit downloadable media was published by this page.")
+        AVPostIdentity.requireConsistent(url,current)
         val provider=classifyLink(current)?.provider.orEmpty()
         android.util.Log.i("AVEngine","Public page received: "+provider+" elapsed_ms="+((System.nanoTime()-started)/1000000))
         if(provider=="Direct link") {
             val result=AVWebsite.parse(doc,current) ?: error("No explicit downloadable media was published by this page.")
             return validate(result.copy(source=url),started,session,current)
         }
+        if(provider=="YouTube"){
+            val result=AVYouTubeProvider.parse(doc,current,android.os.Build.VERSION.SDK_INT>=28)?:error("YouTube requires yt-dlp for this link.")
+            val item=result.items.single()
+            val audio=item.audioUrl
+            if(audio==null)return validate(result.copy(source=url),started,session,current)
+            val track=AVMedia(item.title,audio,"Audio",false,format="mp4")
+            // Both track probes share one deadline; neither is exposed as a separate UI item.
+            val validated=validate(result.copy(source=url,items=listOf(item,track)),started,session,current)
+            check(validated.items.size==2){"Incomplete separate media tracks."}
+            return validated.copy(items=listOf(validated.items[0].copy(audioUrl=validated.items[1].url)))
+        }
         AVPostParser.parse(doc,current)?.let { return validate(it.copy(source=url), started,session,current) }
         if(provider=="X") {
             AVXProvider.parse(doc,current)?.let { return validate(it.copy(source=url),started,session,current) }
+            val xid=AVXProvider.id(current)
+            if(xid!=null) {
+                val routes=linkedMapOf("syndication" to AVXSyndication.url(xid),
+                    "embed" to ("https://platform.twitter.com/embed/Tweet.html?id="+xid))
+                for(route in AVNativeRoutes.order(context,"X",url,routes.keys.toList())) {
+                    publicRoute(context,"X",url,route,session,routes.getValue(route),started,current) {
+                        AVXProvider.parse(it,current)?.copy(source=url)
+                    }?.let{return it}
+                }
+            }
         }
         if(provider=="Facebook") {
-            AVFacebookProvider.parse(doc,current)?.let { return validate(it.copy(source=url),started,session,current) }
+            val parsed=if(AVPostIdentity.facebookGroupPost(current)!=null) AVFacebookGroupProvider.parse(doc,current)
+                else AVFacebookProvider.parse(doc,current)
+            parsed?.let { return validate(it.copy(source=url),started,session,current) }
         }
-        val uri=java.net.URI(current)
         if(provider=="Instagram" && AVInstagramLink.id(current)!=null) {
             val canonical=AVInstagramLink.normalize(current)
-            val embed=AVOptionalPublicView.read { session.page(canonical+"embed/captioned/",started,canonical).second }
-            if(embed!=null) {
-                AVPostParser.parse(embed,canonical)?.let { return validate(it.copy(source=url),started,session,canonical) }
-                // A declared access/copyright restriction is not an invitation to try another view.
-                if(AVPostParser.instagramBlocked(embed,canonical)) throw AVSourceUnavailable()
-            }
-            val plain=AVOptionalPublicView.read { session.page(canonical+"embed/",started,canonical).second }
-            if(plain!=null) {
-                if(AVPostParser.instagramBlocked(plain,canonical)) throw AVSourceUnavailable()
-                AVPostParser.parse(plain,canonical)?.let { return validate(it.copy(source=url),started,session,canonical) }
+            val routes=linkedMapOf("captioned_embed" to (canonical+"embed/captioned/"),"embed" to (canonical+"embed/"))
+            for(route in AVNativeRoutes.order(context,"Instagram",url,routes.keys.toList())){
+                publicRoute(context,"Instagram",url,route,session,routes.getValue(route),started,canonical) { page ->
+                    if(AVPostParser.instagramBlocked(page,canonical))throw AVSourceUnavailable()
+                    AVPostParser.parse(page,canonical)?.copy(source=url)
+                }?.let{return it}
             }
         }
         val title=doc.selectFirst("meta[property=og:title]")?.attr("content")?.ifBlank { null } ?: doc.title().ifBlank { "Media" }
@@ -94,10 +92,7 @@ object AVPublicProvider {
         val media=linkedMapOf<String,AVMedia>()
         val canonical=doc.selectFirst("link[rel=canonical]")?.absUrl("href")?.ifBlank { null }
             ?: doc.selectFirst("meta[property=og:url]")?.absUrl("content")
-        val exactPage=canonical?.let { runCatching {
-            val a=java.net.URI(it); val b=java.net.URI(current)
-            a.host?.removePrefix("www.")==b.host?.removePrefix("www.") && a.path.trimEnd('/')==b.path.trimEnd('/')
-        }.getOrDefault(false) }==true
+        val exactPage=canonical?.let { AVPostIdentity.samePage(current,it) }==true
         fun add(raw:String,kind:String) {
             val u=runCatching { URL(URL(current),raw).toString() }.getOrNull() ?: return
             if(!AVEngine.valid(u) || media.size>=50 || !exactPage) return
@@ -143,21 +138,43 @@ object AVPublicProvider {
             val routes=linkedMapOf("legacy_embed" to AVFacebookProvider.publicEmbed(fbId),"embed" to plugin)
             val reel="https://www.facebook.com/reel/"+fbId+"/"
             if(java.net.URI(current).path.trimEnd('/')!=java.net.URI(reel).path.trimEnd('/')) routes["reel"]=reel
-            for(route in AVNativeRoutes.order(context,"Facebook",routes.keys.toList())) {
-                val began=System.nanoTime()
-                var success=false
-                try {
-                    val page=AVOptionalPublicView.read { session.page(routes.getValue(route),started,current).second }
-                    if(page!=null) AVFacebookProvider.parse(page,current)?.let {
-                        val resolved=validate(it.copy(source=url),started,session,current)
-                        success=true
-                        return resolved
-                    }
-                } finally { AVNativeRoutes.record(context,"Facebook",route,success,(System.nanoTime()-began)/1000000) }
+            for(route in AVNativeRoutes.order(context,"Facebook",url,routes.keys.toList())) {
+                publicRoute(context,"Facebook",url,route,session,routes.getValue(route),started,current) {
+                    AVFacebookProvider.parse(it,current)?.copy(source=url)
+                }?.let{return it}
             }
         }
         require(media.isNotEmpty()) { "No explicit downloadable media was published by this page." }
         return validate(AVAnalysis(title,media.values.toList(),desc,emptyList(),source=url,engine="AV Engine"), started,session,current)
+    }
+    /** Observe only completed public route results, never learn from cancellation, denial or server outages. */
+    private fun publicRoute(context:Context?,provider:String,source:String,route:String,session:AVPublicSession,
+                            address:String,started:Long,referrer:String,parse:(org.jsoup.nodes.Document)->AVAnalysis?):AVAnalysis? {
+        val began=System.nanoTime()
+        var outcome="miss"
+        var learn=true
+        try {
+            val page=AVOptionalPublicView.read({status->
+                outcome="http-"+status
+                if(status in 500..599)learn=false
+            }){session.page(address,started,referrer).second}
+            val result=page?.let(parse)?:return null
+            val validated=validate(result,started,session,referrer)
+            outcome="success"
+            return validated
+        } catch(e:Exception) {
+            outcome=AVFailure.diagnostic(e)
+            learn=AVEnginePolicy.learnFailure(e)
+            throw e
+        } catch(e:Error) {
+            learn=false
+            outcome="runtime-error"
+            throw e
+        } finally {
+            val elapsed=(System.nanoTime()-began)/1000000
+            if(learn)AVNativeRoutes.record(context,provider,source,route,outcome=="success",elapsed)
+            android.util.Log.i("AVEngine","Native route provider="+provider+" route="+route+" outcome="+outcome+" elapsed_ms="+elapsed)
+        }
     }
     // Browser candidates are tested in a fresh public session, without exporting WebView cookies.
     internal fun validateBrowser(result:AVAnalysis):AVAnalysis =
@@ -177,9 +194,10 @@ object AVPublicProvider {
                 AVCandidateSelection.choose(listOf(item.url)+item.alternatives) { url ->
                     var current=url
                     repeat(4) {
+                    if(Thread.currentThread().isInterrupted)throw InterruptedException("Media probe cancelled")
+                    AVNetworkPolicy.requirePublic(current)
                     val left=(9000-((System.nanoTime()-started)/1000000)).toInt()
                     if(left<=0) throw java.net.SocketTimeoutException("Public media validation timed out.")
-                    AVNetworkPolicy.requirePublic(current)
                     val conn=URL(current).openConnection() as java.net.HttpURLConnection
                     try {
                         conn.instanceFollowRedirects=false
@@ -193,20 +211,24 @@ object AVPublicProvider {
                             current=AVMediaRedirect.next(current,conn.getHeaderField("Location"))
                             return@repeat
                         }
-                        if(status in listOf(401,403,404,410,429,451)) throw AVPublicHttpException(status)
+                        if(status in listOf(401,403,404,410,429,451) || status in 500..599) throw AVPublicHttpException(status)
                         if(status !in listOf(200,206)) return@choose AVCandidateSelection.Outcome.BROKEN
+                        val expected=AVProbeResponse.expectedBytes(status,conn.getHeaderField("Content-Range"),
+                            conn.getHeaderField("Content-Encoding"),conn.contentLengthLong)
+                            ?:return@choose AVCandidateSelection.Outcome.BROKEN
                         val mime=conn.contentType?.substringBefore(';')?.lowercase().orEmpty()
                         val bytes=ByteArray(32)
                         val count=conn.inputStream.use { input ->
                             var n=0
-                            while(n<bytes.size) {val read=input.read(bytes,n,bytes.size-n);if(read<=0)break;n+=read}
+                            while(n<expected) {
+                                if(Thread.currentThread().isInterrupted)throw InterruptedException("Media probe cancelled")
+                                if((System.nanoTime()-started)/1000000>=9000)throw java.net.SocketTimeoutException("Public media validation timed out.")
+                                val read=input.read(bytes,n,expected-n);if(read<=0)break;n+=read
+                            }
                             n
                         }
-                        return@choose if(AVCandidateSelection.matches(item.kind,mime,bytes,count,item.format)) AVCandidateSelection.Outcome.VALID
+                        return@choose if(count==expected && AVCandidateSelection.matches(item.kind,mime,bytes,count,item.format)) AVCandidateSelection.Outcome.VALID
                         else AVCandidateSelection.Outcome.BROKEN
-                    } catch(e:Exception) {
-                        if(!AVEnginePolicy.mayFallback(e) || e is java.net.SocketTimeoutException)throw e
-                        return@choose AVCandidateSelection.Outcome.BROKEN
                     } finally { conn.disconnect() }
                     }
                     AVCandidateSelection.Outcome.BROKEN
@@ -217,11 +239,10 @@ object AVPublicProvider {
             val failures=mutableListOf<Throwable>()
             val urls=futures.map { future ->
                 if(future.isCancelled) null else try {future.get()} catch(e:java.util.concurrent.ExecutionException) {
-                    if(e.cause is AVSourceUnavailable) throw AVSourceUnavailable()
-                    if(e.cause is AVUnsafeUrl) throw AVUnsafeUrl()
-                    if(e.cause is InterruptedException || e.cause is java.util.concurrent.CancellationException)throw java.util.concurrent.CancellationException("Media validation cancelled")
-                    if(e.cause is AVPublicHttpException && !AVEnginePolicy.mayFallback(e))throw e
-                    if(e.cause is java.net.SocketTimeoutException)throw e.cause!!
+                    val cause=e.cause
+                    if(cause is Error)throw cause
+                    if(cause is InterruptedException || cause is java.util.concurrent.CancellationException)throw java.util.concurrent.CancellationException("Media validation cancelled")
+                    if(!AVEnginePolicy.mayFallback(e))throw e
                     e.cause?.let{failures.add(it)}
                     null
                 }

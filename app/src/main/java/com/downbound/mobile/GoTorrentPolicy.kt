@@ -24,6 +24,15 @@ internal object GoTorrentPolicy {
         active>1 -> 100
         else -> 160
     }
+    // Bound extra tracker traffic to small, verified public tracker lists.
+    fun parallelTrackerTiers(publicTorrent:Boolean,trackerCount:Int):Boolean = publicTorrent && trackerCount in 2..16
+    // Large pieces tie up more unfinished blocks; prefer finishing them on public, non-sequential jobs.
+    fun preferPartialPieces(publicTorrent:Boolean,sequential:Boolean,pieceBytes:Int):Boolean =
+        publicTorrent && !sequential && pieceBytes>=1024*1024
+    fun receivedProgress(verified:Long,received:Long,total:Long):Long {
+        if(total<=0)return 0L
+        return maxOf(verified,received).coerceIn(0L,total)
+    }
     fun discoveryRetryMillis(attempt:Int):Long=60000L*(1L shl attempt.coerceIn(0,3))
     fun safeExportName(cleaned:String,original:String):String {
         val ext=original.substringAfterLast('.',"").takeIf{it.length in 1..12 && it.all(Char::isLetterOrDigit)}

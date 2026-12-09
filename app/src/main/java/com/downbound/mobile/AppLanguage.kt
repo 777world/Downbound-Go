@@ -126,6 +126,8 @@ private val translations = listOf(
         "This download is not a public HTTPS file." to "Ce téléchargement n’est pas un fichier HTTPS public." to "هذا التنزيل ليس ملف HTTPS عاماً."
 ).associate { (pair,arabic) -> pair.first to Pair(pair.second,arabic) }
 private val uiTranslations = mapOf(
+    "Show recent" to Pair("Afficher les r\u00e9cents","\u0625\u0638\u0647\u0627\u0631 \u0627\u0644\u0623\u062e\u064a\u0631\u0629"),
+    "Hide recent" to Pair("Masquer les r\u00e9cents","\u0625\u062e\u0641\u0627\u0621 \u0627\u0644\u0623\u062e\u064a\u0631\u0629"),
     "Save media and files from a link." to Pair("Enregistrez des fichiers et des m\u00e9dias depuis un lien.","\u0627\u062d\u0641\u0638 \u0627\u0644\u0648\u0633\u0627\u0626\u0637 \u0648\u0627\u0644\u0645\u0644\u0641\u0627\u062a \u0645\u0646 \u0631\u0627\u0628\u0637."),
     "LINK" to Pair("LIEN","\u0627\u0644\u0631\u0627\u0628\u0637"),
     "Paste a URL" to Pair("Collez un lien","\u0623\u0644\u0635\u0642 \u0627\u0644\u0631\u0627\u0628\u0637"),

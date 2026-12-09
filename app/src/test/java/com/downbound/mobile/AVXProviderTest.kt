@@ -25,6 +25,9 @@ class AVXProviderTest {
     @Test(expected=AVSourceUnavailable::class) fun rejectsProtectedPost() {
         AVXProvider.parse(page("""{"id_str":"123","user":{"protected":true},"mediaDetails":[{"type":"photo","media_url_https":"https://pbs.twimg.com/a.jpg"}]}"""),source)
     }
+    @Test(expected=AVSourceUnavailable::class) fun conflictingRestrictedPostIsTerminal() {
+        AVXProvider.parse(page("""{"posts":[{"id_str":"123","mediaDetails":[{"type":"photo","media_url_https":"https://pbs.twimg.com/a.jpg"}]},{"id_str":"123","user":{"protected":true}}]}"""),source)
+    }
     @Test fun recognizesPublishedHlsVariant() {
         val result=AVXProvider.parse(page("""{"id_str":"123","mediaDetails":[{"type":"photo","media_url_https":"https://pbs.twimg.com/a.jpg"},{"type":"video","video_info":{"variants":[{"content_type":"application/x-mpegURL","url":"https://video.twimg.com/a.m3u8"}]}}]}"""),source)
         assertEquals("hls-ts",result!!.items[1].format)

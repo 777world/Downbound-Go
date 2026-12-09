@@ -14,6 +14,20 @@ class AVFacebookProviderTest {
         val doc=Jsoup.parse("""<script type="application/json">{"videos":[{"id":"999","playable_url":"https://s.fbcdn.net/other.mp4"},{"id":"123","browser_native_sd_url":"https://s.fbcdn.net/sd.mp4","browser_native_hd_url":"https://s.fbcdn.net/hd.mp4"}]}</script>""")
         assertEquals("https://s.fbcdn.net/hd.mp4",AVFacebookProvider.parse(doc,source)?.items?.single()?.url)
     }
+    @Test fun ranksRepresentationsAcrossExactVideoObjects() {
+        val doc=Jsoup.parse("""<script type="application/json">{"videos":[{"id":"123","sd_src":"https://s.fbcdn.net/sd.mp4"},{"id":"999","hd_src":"https://s.fbcdn.net/wrong.mp4"},{"id":"123","hd_src":"https://s.fbcdn.net/hd.mp4"}]}</script>""")
+        val item=AVFacebookProvider.parse(doc,source)!!.items.single()
+        assertEquals("https://s.fbcdn.net/hd.mp4",item.url)
+        assertEquals(listOf("https://s.fbcdn.net/sd.mp4"),item.alternatives)
+    }
+    @Test fun normalizesStructuredTitlesWithoutExposingJson() {
+        val a=Jsoup.parse("""<script type="application/json">{"id":"123","title":{"text":"Public video","ranges":[]},"hd_src":"https://s.fbcdn.net/hd.mp4"}</script>""")
+        assertEquals("Public video",AVFacebookProvider.parse(a,source)?.title)
+        val b=Jsoup.parse("""<script type="application/json">{"id":"123","title":"{\"text\":\"Public video\"}","hd_src":"https://s.fbcdn.net/hd.mp4"}</script>""")
+        assertEquals("Public video",AVFacebookProvider.parse(b,source)?.title)
+        val c=Jsoup.parse("""<meta property="og:title" content="Fallback title"><script type="application/json">{"id":"123","title":{"ranges":[]},"hd_src":"https://s.fbcdn.net/hd.mp4"}</script>""")
+        assertEquals("Fallback title",AVFacebookProvider.parse(c,source)?.title)
+    }
     @Test fun rejectsUnrelatedPost() {
         assertNull(AVFacebookProvider.parse(Jsoup.parse("""<script type="application/json">{"id":"999","playable_url":"https://s.fbcdn.net/other.mp4"}</script>"""),source))
     }

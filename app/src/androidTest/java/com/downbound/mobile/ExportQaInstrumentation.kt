@@ -25,6 +25,14 @@ class ExportQaInstrumentation:Instrumentation() {
         try {
             check(android.os.Build.VERSION.SDK_INT>=29)
             val c=targetContext
+            // Only this isolated synthetic-media test is approved for physical-device QA.
+            // All existing export and torrent phases retain their emulator-only guard.
+            if(phase=="native-mux") {
+                val summary=NativeMuxQa.run(context,c)
+                result.putString("stream","\nNATIVE_MUX_QA_PASS "+summary+"\n")
+                finish(Activity.RESULT_OK,result)
+                return
+            }
             check(android.os.Build.FINGERPRINT.contains("generic",true) ||
                 android.os.Build.PRODUCT.contains("sdk",true)){"QA requires Android emulator"}
             val manifest=File(c.noBackupFilesDir,"qa-export-journal-state.json")

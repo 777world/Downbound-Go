@@ -38,10 +38,11 @@ internal class AVPublicSession {
     fun page(input:String,started:Long,referer:String?=null):Pair<String,Document> {
         var url=input
         repeat(5) {
+            if(Thread.currentThread().isInterrupted)throw InterruptedException("Public page cancelled")
             AVNetworkPolicy.requirePublic(url)
             if(AVPublicAccess.isLoginDestination(url)) throw AVSourceUnavailable()
             val remaining=(6500-((System.nanoTime()-started)/1000000)).toInt()
-            require(remaining>0) {"Public page request timed out."}
+            if(remaining<=0)throw java.net.SocketTimeoutException("Public page request timed out.")
             val c=URL(url).openConnection() as HttpURLConnection
             try {
                 c.instanceFollowRedirects=false;c.connectTimeout=remaining;c.readTimeout=remaining
@@ -60,7 +61,13 @@ internal class AVPublicSession {
                     val bytes=stream.use { input ->
                         val out=java.io.ByteArrayOutputStream()
                         val buf=ByteArray(32768)
-                        while(true) {check((System.nanoTime()-started)/1000000<6500) {"Public page request timed out."};val n=input.read(buf);if(n<0)break;check(out.size()+n<=max) {"Page too large"};out.write(buf,0,n)}
+                        while(true) {
+                            if(Thread.currentThread().isInterrupted)throw InterruptedException("Public page cancelled")
+                            if((System.nanoTime()-started)/1000000>=6500)throw java.net.SocketTimeoutException("Public page request timed out.")
+                            val n=input.read(buf);if(n<0)break
+                            check(out.size()+n<=max){"Page too large"}
+                            out.write(buf,0,n)
+                        }
                         out.toByteArray()
                     }
                     val body=bytes.toString(Charsets.UTF_8)
