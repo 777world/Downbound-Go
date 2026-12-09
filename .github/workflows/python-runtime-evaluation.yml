@@ -1,0 +1,89 @@
+name: Python and QuickJS runtime evaluation
+on:
+  push:
+    branches: [review/python-runtime-rebuild]
+permissions:
+  contents: read
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            triple: aarch64-linux-android
+          - abi: x86_64
+            triple: x86_64-linux-android
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: ''
+      - name: Install pinned NDK
+        run: sdkmanager --install 'ndk;28.2.13676358'
+      - name: Prepare official CPython runtime
+        env:
+          ABI: ${{ matrix.abi }}
+          TRIPLE: ${{ matrix.triple }}
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o "$RUNNER_TEMP/python.tar.gz" "https://www.python.org/ftp/python/3.14.10/python-3.14.10-$TRIPLE.tar.gz"
+          python3 scripts/build_python_runtime.py --abi "$ABI" --package "$RUNNER_TEMP/python.tar.gz" --ndk "$ANDROID_HOME/ndk/28.2.13676358" --output "$RUNNER_TEMP/python-result"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: python-runtime-${{ matrix.abi }}
+          path: ${{ runner.temp }}/python-result/
+          if-no-files-found: error
+          retention-days: 14
+  quickjs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a, x86_64]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          repository: quickjs-ng/quickjs
+          ref: d7215b0ad3fc2c562e8317fd9bca058fd4863804
+          path: third_party_source/quickjs
+          persist-credentials: false
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: ''
+      - name: Install pinned NDK
+        run: sdkmanager --install 'ndk;28.2.13676358'
+      - name: Build standalone QuickJS CLI
+        env:
+          ABI: ${{ matrix.abi }}
+        run: |
+          set -euo pipefail
+          test "$(git -C third_party_source/quickjs rev-parse HEAD)" = d7215b0ad3fc2c562e8317fd9bca058fd4863804
+          ndk="$ANDROID_HOME/ndk/28.2.13676358"
+          cmake -S third_party_source/quickjs -B "$RUNNER_TEMP/qjs-build" -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI="$ABI" -DANDROID_PLATFORM=android-25 \
+            -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF
+          cmake --build "$RUNNER_TEMP/qjs-build" --target qjs_exe --parallel 2
+          mkdir -p "$RUNNER_TEMP/qjs-result"
+          cp "$RUNNER_TEMP/qjs-build/qjs" "$RUNNER_TEMP/qjs-result/libqjs.so"
+          "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h -l -d "$RUNNER_TEMP/qjs-result/libqjs.so" > "$RUNNER_TEMP/qjs-result/elf.txt"
+          git -C third_party_source/quickjs archive --format=tar.gz --prefix=quickjs-ng-0.18.0/ HEAD > "$RUNNER_TEMP/qjs-result/source.tar.gz"
+          cp third_party_source/quickjs/LICENSE "$RUNNER_TEMP/qjs-result/"
+          cp "$RUNNER_TEMP/qjs-build/CMakeCache.txt" "$RUNNER_TEMP/qjs-result/"
+          (cd "$RUNNER_TEMP/qjs-result" && sha256sum libqjs.so source.tar.gz LICENSE CMakeCache.txt elf.txt > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: quickjs-source-${{ matrix.abi }}
+          path: ${{ runner.temp }}/qjs-result/
+          if-no-files-found: error
+          retention-days: 14
