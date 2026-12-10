@@ -10,10 +10,10 @@
 <p align="center">Download files, media and torrents on Android.<br>Powered by the AV Engine.</p>
 
 <p align="center">
-  <a href="https://github.com/777world/Downbound-Go/releases/download/v0.28.6-preview/Downbound-Go-0.28.6-ARM64.apk"><img src="docs/visuals/buttons/download.svg" alt="Download Android ARM64 preview" width="208" height="44"></a>
+  <a href="https://github.com/777world/Downbound-Go/releases/download/v0.28.9/Downbound-Go-0.28.9-ARM64.apk"><img src="docs/visuals/buttons/download.svg" alt="Download Downbound Go Android ARM64" width="208" height="44"></a>
 </p>
 
-<p align="center"><sub>0.28.6 preview &middot; ARM64 &middot; Android 7.1+</sub></p>
+<p align="center"><sub>0.28.9 &middot; ARM64 &middot; Android 7.1+</sub></p>
 
 <p align="center">
   <a href="https://github.com/777world/Downbound-Go/releases">All releases</a>
@@ -119,7 +119,7 @@ Download only content you are authorized to save. No DRM bypass or affiliation w
 
 ## Development
 
-The existing download button links to the previous preview until the signed 0.28.9 APKs and corresponding sources are published. See Releases for official binary availability.
+The download button links directly to the official signed ARM64 APK. See [Releases](https://github.com/777world/Downbound-Go/releases/latest) for the ARMv7 and x86-64 APKs, corresponding sources and SHA-256 checksums.
 
 Requirements: JDK 17, Android SDK 36, NDK 28.2.13676358, Python, CMake, Ninja and the included Gradle wrapper. Rebuild the pinned FFmpeg AAR first using the instructions in [third-party notes](docs/THIRD_PARTY.md).
 
