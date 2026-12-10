@@ -19,7 +19,12 @@ for item in json.loads(pathlib.Path(sys.argv[1]).read_text()):
             raise ValueError("Dependency checksum mismatch: "+item["name"])
 PY
 export ANDROID_API_LEVEL=25
-python3 "$src/Android/android.py" build arm-linux-androideabi --cache-dir "$out/deps" 2>&1 | tee "$out/build.log"
+# The upstream per-host target assumes a matching build interpreter already exists.
+python3 "$src/Android/android.py" configure-build 2>&1 | tee "$out/build.log"
+python3 "$src/Android/android.py" make-build 2>&1 | tee -a "$out/build.log"
+test -x "$src/cross-build/build/python"
+"$src/cross-build/build/python" -c 'import sys; assert sys.version_info[:3] == (3, 14, 10)'
+python3 "$src/Android/android.py" build arm-linux-androideabi --cache-dir "$out/deps" 2>&1 | tee -a "$out/build.log"
 python3 "$src/Android/android.py" package arm-linux-androideabi
 mapfile -t packages < <(find "$src/cross-build" -path '*/dist/*' -name '*.tar.gz')
 test "${#packages[@]}" -eq 1
