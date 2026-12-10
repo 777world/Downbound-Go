@@ -12,7 +12,7 @@ Both secrets were configured and their metadata verified on 2026-12-03. The orig
 
 Never store either value in Git, issues, workflow inputs, artifacts, or logs. GitHub environment secrets are not downloadable backups. Maintain a separate recoverable encrypted backup of the key and password; Windows DPAPI alone is not portable to another PC.
 
-Dispatch **Android release** with `publish: false` on a review branch to test the unsigned build and source bundle without reaching protected signing or publication. Production signing remains restricted to `main` and requires owner approval.
+Push to `review/release-native-inputs` or dispatch **Android release** with `publish: false` on a review branch to test the unsigned build and source bundle without reaching protected signing or publication. Production signing remains restricted to `main` and requires owner approval.
 
 Android release first invokes the reusable Android verification workflow to rebuild FFmpeg, Python and QuickJS and verify their integration at the dispatch commit. The unsigned build retrieves only the nine native artifacts from that same run and checks every archive against its GitHub SHA-256 before staging. It does not read the historical native-input lock; the lock identifies the v0.28.9 baseline for archival purposes. Signing still uses pinned official actions, verifies the original certificate and alignment, and uploads signed candidate APKs and SHA-256 checksums.
 

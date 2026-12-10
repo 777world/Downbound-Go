@@ -1,5 +1,7 @@
 name: Android release
 on:
+  push:
+    branches: [review/release-native-inputs]
   workflow_dispatch:
     inputs:
       publish:
@@ -11,7 +13,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: downbound-production-candidate
+  group: ${{ github.ref == 'refs/heads/main' && 'downbound-production-candidate' || format('downbound-unsigned-{0}', github.ref) }}
   cancel-in-progress: false
 jobs:
   verify:
@@ -79,7 +81,7 @@ jobs:
           retention-days: 14
   sign:
     needs: build
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: downbound-go-production
@@ -144,7 +146,7 @@ jobs:
 
   publish:
     needs: [build, sign]
-    if: github.ref == 'refs/heads/main' && inputs.publish == true
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish == true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
