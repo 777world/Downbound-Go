@@ -103,6 +103,14 @@ jobs:
         run: python3 scripts/verify_integrated_runtime.py --apk-dir app/build/outputs/apk/release --runtime-dir app/libs/source-runtime
       - name: Run installed-app runtime test on disposable emulator
         run: bash scripts/run_runtime_emulator_qa.sh
+      - name: Preserve emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: android-runtime-qa-logs
+          path: ${{ runner.temp }}/downbound-runtime-qa-logs/
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Stage verified unsigned APKs
         run: |
           set -euo pipefail
