@@ -1,7 +1,6 @@
 name: Python and QuickJS runtime evaluation
 on:
-  push:
-    branches: [review/python-runtime-rebuild]
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -85,5 +84,39 @@ jobs:
         with:
           name: quickjs-source-${{ matrix.abi }}
           path: ${{ runner.temp }}/qjs-result/
+          if-no-files-found: error
+          retention-days: 14
+
+  python-armv7:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          repository: python/cpython
+          ref: b703b2c5e704341d61e367b9b940b77ed11dded0
+          path: third_party_source/cpython
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: ''
+      - name: Install pinned NDKs
+        run: sdkmanager --install 'ndk;27.3.13750724' 'ndk;28.2.13676358'
+      - name: Build ARMv7 CPython using locked upstream inputs
+        run: |
+          set -euo pipefail
+          export CPYTHON_SOURCE="$GITHUB_WORKSPACE/third_party_source/cpython"
+          bash scripts/build_python_armv7.sh "$RUNNER_TEMP/cpython-armv7"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: python-runtime-armeabi-v7a
+          path: ${{ runner.temp }}/cpython-armv7/result/
           if-no-files-found: error
           retention-days: 14

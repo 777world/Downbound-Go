@@ -1,0 +1,50 @@
+[
+  {
+    "tag": "bzip2-1.0.8-3",
+    "name": "bzip2-1.0.8-3-arm-linux-androideabi.tar.gz",
+    "sha256": "6a337ab443e2639bdcc24e1db867728bfcf15661ee7a5319fe41157249aa79c7",
+    "asset_id": 260917697,
+    "digest_evidence": "publisher release digest",
+    "url": "https://github.com/beeware/cpython-android-source-deps/releases/download/bzip2-1.0.8-3/bzip2-1.0.8-3-arm-linux-androideabi.tar.gz"
+  },
+  {
+    "tag": "libffi-3.4.4-3",
+    "name": "libffi-3.4.4-3-arm-linux-androideabi.tar.gz",
+    "sha256": "38ab0cab3ec6e94d26ca5fe9e7556130745cce8448c3b5ecf5c48e5238e92f37",
+    "asset_id": 196476381,
+    "digest_evidence": "downloaded pinned release asset",
+    "url": "https://github.com/beeware/cpython-android-source-deps/releases/download/libffi-3.4.4-3/libffi-3.4.4-3-arm-linux-androideabi.tar.gz"
+  },
+  {
+    "tag": "openssl-3.5.9-0",
+    "name": "openssl-3.5.9-0-arm-linux-androideabi.tar.gz",
+    "sha256": "fe79dbe5cfb10c1abb2730e2863fd7383ad092324e5d460fb54ee8baf0d91f7d",
+    "asset_id": 598438070,
+    "digest_evidence": "publisher release digest",
+    "url": "https://github.com/beeware/cpython-android-source-deps/releases/download/openssl-3.5.9-0/openssl-3.5.9-0-arm-linux-androideabi.tar.gz"
+  },
+  {
+    "tag": "sqlite-3.53.4-0",
+    "name": "sqlite-3.53.4-0-arm-linux-androideabi.tar.gz",
+    "sha256": "958a0928aa334efde0d089b2fe0099aa26aa0a2cb55d63b3c75ad2c16c593602",
+    "asset_id": 502939210,
+    "digest_evidence": "publisher release digest",
+    "url": "https://github.com/beeware/cpython-android-source-deps/releases/download/sqlite-3.53.4-0/sqlite-3.53.4-0-arm-linux-androideabi.tar.gz"
+  },
+  {
+    "tag": "xz-5.4.6-1",
+    "name": "xz-5.4.6-1-arm-linux-androideabi.tar.gz",
+    "sha256": "07a5b575dcef750f1decf6cdce1f18aa6e1b6a5080c4ce5ee283b1a40104ba2c",
+    "asset_id": 196476390,
+    "digest_evidence": "downloaded pinned release asset",
+    "url": "https://github.com/beeware/cpython-android-source-deps/releases/download/xz-5.4.6-1/xz-5.4.6-1-arm-linux-androideabi.tar.gz"
+  },
+  {
+    "tag": "zstd-1.5.7-2",
+    "name": "zstd-1.5.7-2-arm-linux-androideabi.tar.gz",
+    "sha256": "800243ca6ec7e4706b94a892800e9a27cf8894eda35e3088df993e89cd4229cb",
+    "asset_id": 387847673,
+    "digest_evidence": "publisher release digest",
+    "url": "https://github.com/beeware/cpython-android-source-deps/releases/download/zstd-1.5.7-2/zstd-1.5.7-2-arm-linux-androideabi.tar.gz"
+  }
+]

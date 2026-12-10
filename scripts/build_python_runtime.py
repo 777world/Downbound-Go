@@ -23,14 +23,20 @@ def sha(p):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--abi", choices=PINS, required=True)
+    p.add_argument("--abi", choices=(*PINS, "armeabi-v7a"), required=True)
     p.add_argument("--package", type=Path, required=True)
     p.add_argument("--ndk", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--source-built", action="store_true")
     a = p.parse_args()
-    triple, expected = PINS[a.abi]
-    if sha(a.package) != expected:
-        raise ValueError("Official CPython package checksum mismatch")
+    if a.source_built:
+        if a.abi != "armeabi-v7a":
+            raise ValueError("Source-built mode is reserved for the pinned ARMv7 recipe")
+        triple, expected = "armv7a-linux-androideabi", sha(a.package)
+    else:
+        triple, expected = PINS[a.abi]
+        if sha(a.package) != expected:
+            raise ValueError("Official CPython package checksum mismatch")
     host = "windows-x86_64" if os.name == "nt" else "linux-x86_64"
     tool = a.ndk / "toolchains/llvm/prebuilt" / host
     clang = tool / "bin" / ("clang.exe" if os.name == "nt" else "clang")
@@ -100,8 +106,8 @@ def main():
         if "[libpython3.14.so]" not in result:
             raise ValueError("Unexpected Python launcher dependency")
         (out / "records/launcher-source.c").write_bytes(source.read_bytes())
-    record = {"version": VERSION, "abi": a.abi, "publisher": "Python Software Foundation",
-              "package_url": f"https://www.python.org/ftp/python/{VERSION}/python-{VERSION}-{triple}.tar.gz",
+    record = {"version": VERSION, "abi": a.abi, "publisher": "Downbound Go source build" if a.source_built else "Python Software Foundation",
+              "package_url": "local pinned ARMv7 source build" if a.source_built else f"https://www.python.org/ftp/python/{VERSION}/python-{VERSION}-{triple}.tar.gz",
               "package_sha256": expected, "source_revision": "b703b2c5e704341d61e367b9b940b77ed11dded0",
               "launcher_sha256": sha(out / "libpython.so"), "runtime_sha256": sha(out / "libpython.zip.so"),
               "status": "evaluation-only; runtime and third-party notices require validation"}

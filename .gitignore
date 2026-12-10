@@ -64,3 +64,6 @@ docs/audit/
 .coordination/
 
 /app/libs/source-ffmpeg/
+
+/app/libs/source-runtime/
+/app/libs/source-runtime-notices/

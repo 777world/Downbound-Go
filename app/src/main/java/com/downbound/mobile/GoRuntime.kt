@@ -12,7 +12,7 @@ internal class GoRuntimeFailure(message:String,cause:Throwable):IOException(mess
 
 /** Reports only local runtime stages and fixed diagnostic codes, never source URLs or cookies. */
 internal object GoRuntime {
-    private const val REVISION=2
+    private const val REVISION=3
     private fun prefs(c:Context)=c.getSharedPreferences("go_runtime_health",0)
     fun stage(c:Context,value:String) {
         prefs(c).edit { putString("stage",value).remove("failure") }
@@ -21,7 +21,7 @@ internal object GoRuntime {
         check(bin.isDirectory){"Extractor runtime directory missing"}
         val archive=File(bin,"libpython.zip.so")
         check(archive.isFile && archive.length()>1000000){"Extractor runtime archive missing"}
-        val required=listOf("usr/lib/libpython3.12.so.1.0","usr/lib/libandroid-support.so","usr/lib/libc++_shared.so","usr/etc/tls/cert.pem")
+        val required=listOf("usr/lib/libpython3.14.so","usr/lib/python3.14/os.py","usr/etc/tls/cert.pem")
         val prefs=prefs(c)
         val repair=!python.isDirectory || prefs.getInt("revision",0)!=REVISION || required.any{!File(python,it).isFile || File(python,it).length()<100}
         if(repair) {
@@ -52,6 +52,7 @@ internal object GoRuntime {
                 put("LD_LIBRARY_PATH",File(python,"usr/lib").absolutePath+":"+bin.absolutePath)
                 put("PYTHONHOME",File(python,"usr").absolutePath)
                 put("SSL_CERT_FILE",File(python,"usr/etc/tls/cert.pem").absolutePath)
+                put("OPENSSL_MODULES",File(python,"usr/lib/ossl-modules").absolutePath)
                 put("TMPDIR",c.cacheDir.absolutePath)
             }
             val started=pb.start()

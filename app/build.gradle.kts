@@ -4,6 +4,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val runtimeEvaluation64Only = providers.gradleProperty("runtimeEvaluation64Only").orNull == "true"
+val runtimeAbis = if (runtimeEvaluation64Only) listOf("arm64-v8a", "x86_64") else listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+
 android {
     namespace = "com.downbound.mobile"
     compileSdk = 36
@@ -27,11 +30,13 @@ android {
         abi {
             isEnable = true
             reset()
-            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            include(*runtimeAbis.toTypedArray())
             isUniversalApk = false
         }
     }
     sourceSets.getByName("main").jniLibs.srcDir("libs/source-ffmpeg")
+    sourceSets.getByName("main").jniLibs.srcDir("libs/source-runtime")
+    sourceSets.getByName("main").assets.srcDir("libs/source-runtime-notices")
     buildFeatures { compose = true }
     buildTypes {
         getByName("release") {
@@ -71,7 +76,11 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("androidx.work:work-runtime-ktx:2.10.1")
-    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
+    // Extractor Kotlin sources are compiled in this app; no old runtime AAR.
+    implementation("com.fasterxml.jackson.core:jackson-databind:2.23.0")
+    implementation("com.fasterxml.jackson.core:jackson-annotations:2.23")
+    implementation("commons-io:commons-io:2.22.0")
+    implementation("org.apache.commons:commons-compress:1.28.0")
 
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))
     implementation("androidx.activity:activity-compose:1.10.1")
@@ -91,7 +100,7 @@ val verifySourceFFmpeg by tasks.registering {
     val runtimeDir = layout.projectDirectory.dir("libs/source-ffmpeg")
     inputs.dir(runtimeDir)
     doLast {
-        for (abi in listOf("arm64-v8a", "armeabi-v7a", "x86_64")) {
+        for (abi in runtimeAbis) {
             for (name in listOf("libffmpeg.so", "libffprobe.so")) {
                 val file = runtimeDir.file("$abi/$name").asFile
                 check(file.isFile && file.length() > 1_000_000) { "Missing source-built runtime: $abi/$name" }
@@ -100,3 +109,18 @@ val verifySourceFFmpeg by tasks.registering {
     }
 }
 tasks.named("preBuild") { dependsOn(verifySourceFFmpeg) }
+
+val verifySourceRuntime by tasks.registering {
+    group = "verification"
+    val runtimeDir = layout.projectDirectory.dir("libs/source-runtime")
+    inputs.dir(runtimeDir)
+    doLast {
+        for (abi in runtimeAbis) {
+            for (name in listOf("libpython.so", "libpython.zip.so", "libqjs.so")) {
+                val file = runtimeDir.file("$abi/$name").asFile
+                check(file.isFile && file.length() > 1024) { "Missing rebuilt runtime: $abi/$name" }
+            }
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(verifySourceRuntime) }

@@ -2,7 +2,7 @@ name: Android verification
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, review/python-runtime-rebuild]
   workflow_dispatch:
 permissions:
   contents: read

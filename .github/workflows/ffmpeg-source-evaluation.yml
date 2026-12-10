@@ -46,8 +46,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  runtime:
+    uses: ./.github/workflows/python-runtime-evaluation.yml
+
   integrate:
-    needs: build
+    needs: [build, runtime]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -77,6 +80,16 @@ jobs:
           path: third_party_source/ffmpeg-artifacts/x86_64
       - name: Verify and stage the source-built executables
         run: python3 scripts/stage_source_ffmpeg.py third_party_source/ffmpeg-artifacts app/libs/source-ffmpeg
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: python-runtime-*
+          path: third_party_source/runtime-artifacts
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: quickjs-source-*
+          path: third_party_source/runtime-artifacts
+      - name: Verify and stage Python and QuickJS
+        run: python3 scripts/stage_source_runtime.py third_party_source/runtime-artifacts app/libs/source-runtime app/libs/source-runtime-notices
       - name: Test and assemble unsigned integration APKs
         run: bash ./gradlew --no-daemon --console=plain :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease :app:assembleReleaseAndroidTest
       - name: Verify exact packaged executables and native alignment
@@ -86,6 +99,10 @@ jobs:
             --ndk "$ANDROID_HOME/ndk/28.2.13676358" \
             --build-tools "$ANDROID_HOME/build-tools/36.0.0" \
             --source-ffmpeg-dir app/libs/source-ffmpeg
+      - name: Verify packaged Python and QuickJS bytes
+        run: python3 scripts/verify_integrated_runtime.py --apk-dir app/build/outputs/apk/release --runtime-dir app/libs/source-runtime
+      - name: Run installed-app runtime test on disposable emulator
+        run: bash scripts/run_runtime_emulator_qa.sh
       - name: Stage verified unsigned APKs
         run: |
           set -euo pipefail

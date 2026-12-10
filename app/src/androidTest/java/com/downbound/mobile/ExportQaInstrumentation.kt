@@ -50,6 +50,12 @@ class ExportQaInstrumentation:Instrumentation() {
                 "torrent-verify"->TorrentExportQa.verify(c)
                 "torrent-lifecycle"->TorrentLifecycleQa.verify(c)
                 "torrent-folder"->TorrentFolderQa.verify(c)
+                "runtime-integrated"->{
+                    val summary=RuntimeIntegrationQa.run(context,c)
+                    result.putString("stream","\nINTEGRATED_RUNTIME_QA_PASS "+summary+"\n")
+                    finish(Activity.RESULT_OK,result)
+                    return
+                }
                 "ffmpeg-native"->SourceFFmpegQa.run(context,c)
                 else->error("Specify prepare, verify, or ffmpeg-native")
             }

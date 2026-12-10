@@ -1,0 +1,3 @@
+youtubedl-android 0.18.1, source commit d725d5c9a18c3a99a13ee0308bf78275dc310760
+https://github.com/yausername/youtubedl-android/tree/d725d5c9a18c3a99a13ee0308bf78275dc310760
+Modified runtime paths and resource import in YoutubeDL.kt.
