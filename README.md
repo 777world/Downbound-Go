@@ -18,7 +18,7 @@
 <p align="center">
   <a href="https://github.com/777world/Downbound-Go/releases">All releases</a>
   &nbsp;&middot;&nbsp;
-  <a href="docs/RELEASE_NOTES-0.28.8.md">Release notes</a>
+  <a href="docs/RELEASE_NOTES-0.28.9.md">Release notes</a>
   &nbsp;&middot;&nbsp;
   <a href="LICENSE">GPL-3.0</a>
 </p>
@@ -119,7 +119,7 @@ Download only content you are authorized to save. No DRM bypass or affiliation w
 
 ## Development
 
-The available APK is the debug-signed 0.28.6 preview. Production publication of 0.28.8 remains pending signing, validation and distribution review.
+The existing download button links to the previous preview until the signed 0.28.9 APKs and corresponding sources are published. See Releases for official binary availability.
 
 Requirements: JDK 17, Android SDK 36, NDK 28.2.13676358, Python, CMake, Ninja and the included Gradle wrapper. Rebuild the pinned FFmpeg AAR first using the instructions in [third-party notes](docs/THIRD_PARTY.md).
 
@@ -129,7 +129,7 @@ Requirements: JDK 17, Android SDK 36, NDK 28.2.13676358, Python, CMake, Ninja an
 
 On Windows, use `gradlew.bat`. The build produces ABI-specific APKs in `app/build/outputs/apk/release/` for ARM64, ARMv7 and x86-64.
 
-The v0.28.8 release candidate passed 277 unit tests (zero failures), release lint (zero errors, 93 warnings and 5 hints), release and instrumentation assembly, and all three ABI alignment checks. See [release notes](docs/RELEASE_NOTES-0.28.8.md) for limitations and distribution requirements.
+The v0.28.8 release candidate passed 277 unit tests (zero failures), release lint (zero errors, 93 warnings and 5 hints), release and instrumentation assembly, and all three ABI alignment checks. See [release notes](docs/RELEASE_NOTES-0.28.9.md) for limitations and distribution requirements.
 
 The earlier v0.28.7 source snapshot passed 206 unit tests (zero failures), release lint (zero errors; 81 warnings), release assembly and Android instrumentation on an Android 13 x86-64 emulator. The three ABI-specific release APKs are aligned for 16 KB page-size compatibility. Android 14?16 UIDT behavior, physical-device performance, Wi-Fi transition stress and broader provider compatibility remain unverified; see docs/VALIDATION.md.
 

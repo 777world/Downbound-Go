@@ -15,8 +15,8 @@ android {
         applicationId = "com.downbound.mobile"
         minSdk = 25
         targetSdk = 36
-        versionCode = 67
-        versionName = "0.28.8"
+        versionCode = 68
+        versionName = "0.28.9"
         testInstrumentationRunner = "com.downbound.mobile.ExportQaInstrumentation"
     }
 

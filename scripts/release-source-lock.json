@@ -1,0 +1,72 @@
+[
+  {
+    "name": "bzip2-1.0.8.tar.gz",
+    "url": "https://deb.debian.org/debian/pool/main/b/bzip2/bzip2_1.0.8.orig.tar.gz",
+    "sha256": "ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269"
+  },
+  {
+    "name": "libffi-3.4.4.tar.gz",
+    "url": "https://github.com/libffi/libffi/releases/download/v3.4.4/libffi-3.4.4.tar.gz",
+    "sha256": "d66c56ad259a82cf2a9dfc408b32bf5da52371500b84745f7fb8b645712df676"
+  },
+  {
+    "name": "openssl-3.5.9.tar.gz",
+    "url": "https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz",
+    "sha256": "603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a"
+  },
+  {
+    "name": "sqlite-autoconf-3530400.tar.gz",
+    "url": "https://www.sqlite.org/2026/sqlite-autoconf-3530400.tar.gz",
+    "sha256": "0e9483900e92cd5de8fd48d16bf9200145a61f7fd5be542a5ac81d8a9516eb9c"
+  },
+  {
+    "name": "xz-5.4.6.tar.gz",
+    "url": "https://github.com/tukaani-project/xz/releases/download/v5.4.6/xz-5.4.6.tar.gz",
+    "sha256": "aeba3e03bf8140ddedf62a0a367158340520f6b384f75ca6045ccc6c0d43fd5c"
+  },
+  {
+    "name": "zstd-1.5.7.tar.gz",
+    "url": "https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz",
+    "sha256": "eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3"
+  },
+  {
+    "name": "cpython-3.14.10.tar.gz",
+    "url": "https://codeload.github.com/python/cpython/tar.gz/b703b2c5e704341d61e367b9b940b77ed11dded0",
+    "sha256": "0eb2fad4077563b431f30b1087c72da8ea158dddd2072e4307d607540764fa22"
+  },
+  {
+    "name": "yt-dlp-2026.12.06.tar.gz",
+    "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp.tar.gz",
+    "sha256": "cab73de8438ec1e56bd7bc50d7924e56cce46a75927cd58c5ea9ca8ad0676e4f"
+  },
+  {
+    "name": "yt-dlp-ejs-0.9.0.tar.gz",
+    "url": "https://codeload.github.com/yt-dlp/ejs/tar.gz/5af8de3bb853104ef77f0718d3f08cd75e7735f6",
+    "sha256": "caced429929b888de5796dd9d448143664666e69341eb6eca385dd4ef9738c48"
+  },
+  {
+    "name": "pip-26.2.2.tar.gz",
+    "url": "https://codeload.github.com/pypa/pip/tar.gz/b3b696fe2122f2339d782517559bfade2cb6b879",
+    "sha256": "5202e6f34650ed74b8cfc74a4808af45a46ebd994b187e160a92d426e1bb3e0f"
+  },
+  {
+    "name": "cpython-android-source-deps-dcea166.tar.gz",
+    "url": "https://codeload.github.com/beeware/cpython-android-source-deps/tar.gz/dcea166d40d573e963a35435e48b047afe243c2d",
+    "sha256": "74afea43b8d85b11bbd19d832ec228588225b197b1b7f8f0ae932315a9e4dfee"
+  },
+  {
+    "name": "cpython-android-source-deps-65d87e3.tar.gz",
+    "url": "https://codeload.github.com/beeware/cpython-android-source-deps/tar.gz/65d87e392d69198f3dd1ed2feb3b5fcea1b029a6",
+    "sha256": "b9968d6de23b874a48472396388fef3fbe1ea3d70387d04636d677b7b2700de2"
+  },
+  {
+    "name": "cpython-android-source-deps-5521f2c.tar.gz",
+    "url": "https://codeload.github.com/beeware/cpython-android-source-deps/tar.gz/5521f2c16ee87dd7f9d081421351f675fac2ee45",
+    "sha256": "34139b32c0ea68cdde8ec2e01c68b08cf1b67630e504092ce66578173b9c4acb"
+  },
+  {
+    "name": "cpython-android-source-deps-f4c94a0.tar.gz",
+    "url": "https://codeload.github.com/beeware/cpython-android-source-deps/tar.gz/f4c94a0fbc359d17993547b66f0627d436f8897b",
+    "sha256": "e59dbf52195881d9a8ead72446b23a2cfbb9b3301b08d1fdaa09be99501c5670"
+  }
+]

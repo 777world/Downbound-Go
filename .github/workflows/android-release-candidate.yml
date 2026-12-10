@@ -1,17 +1,77 @@
-name: Android release candidate
+name: Android release
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish verified APKs and sources after protected signing
+        required: true
+        default: false
+        type: boolean
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: downbound-production-candidate
   cancel-in-progress: false
-
 jobs:
   build:
     if: github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/ffmpeg-source-evaluation.yml
-
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: ''
+      - name: Install pinned SDK and NDK
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+      - name: Retrieve tested native runtime inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/fetch_verified_runtime.py
+      - name: Verify runtime payloads and prepare source notices
+        run: |
+          set -euo pipefail
+          python3 scripts/stage_source_ffmpeg.py third_party_source/ffmpeg-artifacts app/libs/source-ffmpeg
+          python3 scripts/stage_source_runtime.py third_party_source/runtime-artifacts app/libs/source-runtime app/libs/source-runtime-notices
+          python3 scripts/collect_release_sources.py \
+            --cache third_party_source/distribution \
+            --notices app/libs/source-runtime-notices/third-party/distribution \
+            --ffmpeg third_party_source/ffmpeg-artifacts \
+            --runtime third_party_source/runtime-artifacts \
+            --bundle distribution/Downbound-Go-0.28.9-Sources.zip
+      - name: Assemble release APKs and run required tests
+        run: bash ./gradlew --no-daemon --console=plain :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+      - name: Verify APK native libraries and release identity
+        run: |
+          set -euo pipefail
+          python3 scripts/verify_android_apk_alignment.py --apk-dir app/build/outputs/apk/release --ndk "$ANDROID_HOME/ndk/28.2.13676358" --build-tools "$ANDROID_HOME/build-tools/36.0.0" --source-ffmpeg-dir app/libs/source-ffmpeg
+          python3 scripts/verify_integrated_runtime.py --apk-dir app/build/outputs/apk/release --runtime-dir app/libs/source-runtime
+          mkdir unsigned
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            input="app/build/outputs/apk/release/app-$abi-release-unsigned.apk"
+            "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$input" | grep -F "package: name='com.downbound.mobile' versionCode='68' versionName='0.28.9'"
+            cp "$input" "unsigned/app-$abi-unsigned.apk"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: unsigned-apks
+          path: unsigned/*.apk
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-sources
+          path: distribution/Downbound-Go-0.28.9-Sources.zip
+          if-no-files-found: error
+          retention-days: 14
   sign:
     needs: build
     if: github.ref == 'refs/heads/main'
@@ -65,7 +125,7 @@ jobs:
             "$bt/zipalign" -c -P 16 4 "$output"
             fingerprint="$("$bt/apksigner" verify --verbose --print-certs "$output" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
             test "$fingerprint" = "$expected"
-            "$bt/aapt2" dump badging "$output" | grep -E "^package: name='com\\.downbound\\.mobile' versionCode='[0-9]+' versionName='[^']+'"
+            "$bt/aapt2" dump badging "$output" | grep -F "package: name='com.downbound.mobile' versionCode='68' versionName='0.28.9'"
             rm -f "$aligned"
           done
           unset RELEASE_STORE_PASSWORD
@@ -76,3 +136,74 @@ jobs:
           path: signed/
           if-no-files-found: error
           retention-days: 7
+
+  publish:
+    needs: [build, sign]
+    if: github.ref == 'refs/heads/main' && inputs.publish == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: signed-release-candidates
+          path: signed
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: release-sources
+          path: sources
+      - name: Verify signed payloads and prepare public names
+        run: |
+          set -euo pipefail
+          (cd signed && sha256sum -c SHA256SUMS.txt)
+          mkdir public
+          cp signed/app-arm64-v8a-release.apk public/Downbound-Go-0.28.9-ARM64.apk
+          cp signed/app-armeabi-v7a-release.apk public/Downbound-Go-0.28.9-ARMv7.apk
+          cp signed/app-x86_64-release.apk public/Downbound-Go-0.28.9-x86_64.apk
+          cp sources/Downbound-Go-0.28.9-Sources.zip public/
+          python3 - <<'PY'
+          import os,zipfile
+          with zipfile.ZipFile('public/Downbound-Go-0.28.9-Sources.zip') as z:
+              assert z.testzip() is None
+              assert z.read('SOURCE-REVISION.txt').decode().strip() == os.environ['GITHUB_SHA']
+              for abi in ('arm64-v8a','armeabi-v7a','x86_64'):
+                  assert f'native/{abi}/ffmpeg-source.tar.gz' in z.namelist()
+                  assert f'native/{abi}/quickjs/source.tar.gz' in z.namelist()
+              assert 'Downbound-Go-source.tar.gz' in z.namelist()
+          PY
+          (cd public && sha256sum *.apk *.zip > SHA256SUMS.txt)
+      - name: Publish official Downbound Go release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v0.28.9
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Refusing to overwrite an existing release."
+            exit 1
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "Refusing to overwrite an existing tag."
+            exit 1
+          fi
+          gh release create "$tag" public/*.apk public/*.zip public/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "Downbound Go v0.28.9" --notes-file docs/RELEASE_NOTES-0.28.9.md
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets,isDraft,targetCommitish > release.json
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib
+          r=json.load(open('release.json'))
+          assert r['isDraft'] and r['targetCommitish'] == os.environ['GITHUB_SHA']
+          assets={a['name']:a for a in r['assets']}
+          files={p.name:p for p in pathlib.Path('public').iterdir()}
+          assert set(assets)==set(files)
+          for name,p in files.items():
+              with p.open('rb') as f: digest=hashlib.file_digest(f,'sha256').hexdigest()
+              assert assets[name]['size']==p.stat().st_size
+              assert assets[name].get('digest')=='sha256:'+digest, name
+          PY
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json name,isDraft,isPrerelease,url,assets

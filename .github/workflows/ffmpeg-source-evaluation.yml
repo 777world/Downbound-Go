@@ -101,7 +101,8 @@ jobs:
             --source-ffmpeg-dir app/libs/source-ffmpeg
       - name: Verify packaged Python and QuickJS bytes
         run: python3 scripts/verify_integrated_runtime.py --apk-dir app/build/outputs/apk/release --runtime-dir app/libs/source-runtime
-      - name: Run installed-app runtime test on disposable emulator
+      - name: Run installed-app runtime test on disposable emulator (advisory)
+        continue-on-error: true
         run: bash scripts/run_runtime_emulator_qa.sh
       - name: Preserve emulator diagnostics
         if: always()

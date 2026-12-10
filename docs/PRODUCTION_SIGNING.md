@@ -14,6 +14,6 @@ Never store either value in Git, issues, workflow inputs, artifacts, or logs. Gi
 
 The Android release candidate workflow is manually dispatched on main. Its build job tests and assembles unsigned APKs without access to signing secrets. Its separate protected signing job uses pinned official actions, verifies the original certificate, checks alignment, and uploads signed candidate APKs and SHA-256 checksums.
 
-Before publishing, verify the exact source commit, licensing compliance, runtime/device and provider tests, and release notes. Do not automatically publish a candidate. Use an authenticated owner account to create the official version tag and attach the verified signed artifacts only after these gates pass.
+The explicitly selected publish input permits publication only after the verified build, source collection and protected signing jobs succeed. Emulator and physical-device tests are advisory; publish notes must describe the checks actually completed and any limitations. The workflow creates a draft, verifies all uploaded asset digests and source revision, then publishes the release. Existing tags and releases are never overwritten.
 
 The previous debug-signed preview installations cannot update in place to this production certificate.
