@@ -12,7 +12,9 @@ Both secrets were configured and their metadata verified on 2026-12-03. The orig
 
 Never store either value in Git, issues, workflow inputs, artifacts, or logs. GitHub environment secrets are not downloadable backups. Maintain a separate recoverable encrypted backup of the key and password; Windows DPAPI alone is not portable to another PC.
 
-The Android release candidate workflow is manually dispatched on main. Its build job tests and assembles unsigned APKs without access to signing secrets. Its separate protected signing job uses pinned official actions, verifies the original certificate, checks alignment, and uploads signed candidate APKs and SHA-256 checksums.
+Dispatch **Android release** with `publish: false` on a review branch to test the unsigned build and source bundle without reaching protected signing or publication. Production signing remains restricted to `main` and requires owner approval.
+
+Android release first invokes the reusable Android verification workflow to rebuild FFmpeg, Python and QuickJS and verify their integration at the dispatch commit. The unsigned build retrieves only the nine native artifacts from that same run and checks every archive against its GitHub SHA-256 before staging. It does not read the historical native-input lock; the lock identifies the v0.28.9 baseline for archival purposes. Signing still uses pinned official actions, verifies the original certificate and alignment, and uploads signed candidate APKs and SHA-256 checksums.
 
 The explicitly selected publish input permits publication only after the verified build, source collection and protected signing jobs succeed. Emulator and physical-device tests are advisory; publish notes must describe the checks actually completed and any limitations. The workflow creates a draft, verifies all uploaded asset digests and source revision, then publishes the release. Existing tags and releases are never overwritten.
 

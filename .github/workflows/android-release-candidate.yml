@@ -14,14 +14,19 @@ concurrency:
   group: downbound-production-candidate
   cancel-in-progress: false
 jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' || !inputs.publish
+    uses: ./.github/workflows/ffmpeg-source-evaluation.yml
+    permissions:
+      contents: read
   build:
-    if: github.ref == 'refs/heads/main'
+    needs: verify
+    if: github.ref == 'refs/heads/main' || !inputs.publish
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
         with:
@@ -62,7 +67,7 @@ jobs:
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: unsigned-apks
+          name: release-unsigned-apks
           path: unsigned/*.apk
           if-no-files-found: error
           retention-days: 7
@@ -81,7 +86,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: unsigned-apks
+          name: release-unsigned-apks
           path: unsigned
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
         with:
